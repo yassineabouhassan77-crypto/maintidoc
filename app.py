@@ -1,0 +1,114 @@
+"""Interface Streamlit de MaintiDoc — chargement PDF, questions, réponses sourcées."""
+import tempfile
+from pathlib import Path
+
+import streamlit as st
+
+from maintidoc.config import settings
+
+st.set_page_config(page_title="MaintiDoc — RAG multimodal agentique", page_icon="🔧", layout="wide")
+st.title("🔧 MaintiDoc")
+st.caption("Assistant documentaire pour techniciens de maintenance — RAG multimodal agentique "
+           f"(LlamaIndex · PGVector · CLIP · {settings.llm_model} via Ollama · LangChain)")
+
+# ------------------------------------------------------------------ sidebar
+with st.sidebar:
+    st.header("1. Document")
+    up = st.file_uploader("Charger un PDF", type=["pdf"])
+    use_sample = st.checkbox("Utiliser l'exemple « Attention is all you need »", value=up is None)
+    caption = st.checkbox("Décrire les images avec le VLM (plus lent)", value=True)
+    reset = st.checkbox("Vider l'index avant l'indexation", value=True)
+
+    if st.button("📥 Indexer", type="primary", use_container_width=True):
+        from maintidoc.ingestion import ingest_pdf
+        from maintidoc.store import reset_tables
+
+        if up is not None:
+            path = settings.data_dir / "pdfs" / up.name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(up.getvalue())
+        elif use_sample:
+            path = settings.data_dir / "pdfs" / "attention_is_all_you_need.pdf"
+        else:
+            st.error("Choisis un PDF.")
+            st.stop()
+        if reset:
+            reset_tables()
+        bar = st.progress(0.0, text="Démarrage…")
+        stats = ingest_pdf(path, caption=caption, progress=lambda m, f: bar.progress(min(f, 1.0), text=m))
+        st.session_state["stats"] = stats
+        st.success("Indexation terminée")
+
+    if "stats" in st.session_state:
+        s = st.session_state["stats"]
+        st.metric("Pages", s["pages"])
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Passages", s["text_chunks"])
+        c2.metric("Tableaux", s["tables"])
+        c3.metric("Images", s["images"])
+
+    st.header("2. Mode")
+    mode = st.radio("Pipeline", ["Agent LangChain (outils)", "RAG simple"], index=0)
+    photo = st.file_uploader("Joindre une photo (optionnel)", type=["png", "jpg", "jpeg"])
+    if st.button("🗑️ Effacer la conversation", use_container_width=True):
+        st.session_state["history"] = []
+
+# ------------------------------------------------------------------ chat
+st.session_state.setdefault("history", [])
+
+
+def render_sources(sources):
+    if not sources:
+        return
+    with st.expander(f"📚 Sources ({len(sources)})"):
+        for h in sources:
+            st.markdown(f"**{h.ref()}** — score {h.score:.2f}")
+            if h.image_path and Path(h.image_path).exists():
+                st.image(h.image_path, width=380)
+            st.text(h.text[:700])
+            st.divider()
+
+
+for m in st.session_state["history"]:
+    with st.chat_message(m["role"]):
+        st.markdown(m["content"])
+        if m.get("steps"):
+            st.caption("🛠️ Outils : " + " → ".join(f"`{s['tool']}`" for s in m["steps"]))
+        render_sources(m.get("sources"))
+
+question = st.chat_input("Pose ta question (ex. « Que montre la figure de l'architecture du Transformer ? »)")
+if question:
+    with st.chat_message("user"):
+        st.markdown(question)
+        img_path = None
+        if photo is not None:
+            img_path = str(Path(tempfile.gettempdir()) / photo.name)
+            Path(img_path).write_bytes(photo.getvalue())
+            st.image(img_path, width=250)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Recherche et génération…"):
+            try:
+                if mode.startswith("Agent"):
+                    from maintidoc.agent import build_agent, run
+
+                    if "agent" not in st.session_state:
+                        st.session_state["agent"] = build_agent()
+                    res = run(st.session_state["agent"], question, st.session_state["history"], img_path)
+                else:
+                    from maintidoc.rag import answer
+
+                    res = answer(question)
+                    res["steps"] = []
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Erreur : {e}\n\nVérifie que PostgreSQL (docker compose up -d) et Ollama tournent.")
+                st.stop()
+        st.markdown(res["answer"])
+        if res["steps"]:
+            st.caption("🛠️ Outils : " + " → ".join(f"`{s['tool']}`" for s in res["steps"]))
+        render_sources(res["sources"])
+
+    st.session_state["history"] += [
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": res["answer"], "steps": res["steps"], "sources": res["sources"]},
+    ]
