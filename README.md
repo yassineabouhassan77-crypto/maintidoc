@@ -1,0 +1,96 @@
+# 🔧 MaintiDoc — RAG multimodal agentique (Partie I)
+
+Assistant documentaire pour techniciens de maintenance : il indexe un PDF (texte, **tableaux**, **images**),
+répond aux questions avec des **références vérifiables** (document + page), et orchestre ses recherches
+avec un **agent LangChain**. Le système ne pilote aucun équipement et ne remplace pas un technicien habilité.
+
+> Projet intégrateur IA générative multimodale et agentique — Étape 1 : RAG agentique multimodal.
+> Document de démonstration : *Attention Is All You Need* (`data/pdfs/`).
+
+## Architecture
+
+```
+                 ┌──────────── INDEXATION ────────────────────────────────────────────┐
+PDF ──► LlamaIndex PyMuPDFReader ──► texte/page ──► SentenceSplitter ──► BGE-M3 ─┐
+    ──► PyMuPDF find_tables ──► tableaux Markdown + légende ──────────► BGE-M3 ─┤──► PGVector  data_text_chunks (1024d)
+    ──► PyMuPDF images + figures vectorielles ──► Qwen2.5-VL (description) ► BGE-M3 ─┘
+                                              └──► CLIP ViT-B/32 (vecteur image) ──► PGVector  data_image_chunks (512d)
+                 └─────────────────────────────────────────────────────────────────────┘
+
+Streamlit ──► Agent LangChain (Qwen2.5 via Ollama, tool-calling)
+                 ├─ recherche_documentaire  (texte + tableaux + descriptions, BGE-M3)
+                 ├─ recherche_tableaux      (filtre metadata type=table)
+                 ├─ recherche_images        (CLIP texte → image)
+                 └─ recherche_par_image     (CLIP image → image, photo du technicien)
+          ──► réponse sourcée [document, p.N] + sources affichées (texte, tableaux, images)
+```
+
+## Correspondance avec le cahier des charges
+
+| # | Exigence | Implémentation |
+|---|----------|----------------|
+| 1 | PDF texte + images + tableaux | `data/pdfs/attention_is_all_you_need.pdf` (ou tout PDF chargé dans l'UI) |
+| 2 | LlamaIndex + embeddings open source + PGVector | `maintidoc/ingestion.py`, `maintidoc/store.py` — `PyMuPDFReader`, `SentenceSplitter`, `HuggingFaceEmbedding(BAAI/bge-m3)`, `PGVectorStore` (HNSW cosine) |
+| 3 | CLIP + descriptions d'images indexées | `maintidoc/models.py` — CLIP `clip-ViT-B-32` (table image dédiée) + description VLM `qwen2.5vl` indexée dans la table texte |
+| 4 | Pipeline RAG + Qwen via Ollama | `maintidoc/rag.py` — récupération texte + images → prompt sourcé → Qwen2.5 |
+| 5 | Interface Streamlit | `app.py` — chargement PDF, indexation avec progression, chat, sources (avec images) |
+| 6 | Orchestration agentique LangChain | `maintidoc/agent.py` — `create_tool_calling_agent` + 4 outils, historique limité aux 6 derniers échanges |
+
+## Installation
+
+Prérequis : Python 3.10+, Docker, [Ollama](https://ollama.com).
+
+```bash
+git clone https://github.com/yassineabouhassan77-crypto/maintidoc.git && cd maintidoc
+python -m venv .venv && source .venv/bin/activate     # Windows : .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+
+docker compose up -d                 # PostgreSQL 16 + pgvector
+ollama pull qwen2.5:7b               # LLM (supporte le tool-calling)
+ollama pull qwen2.5vl:7b             # VLM pour décrire les images (optionnel : sinon description de repli)
+```
+
+> Machine modeste : `LLM_MODEL=qwen2.5:3b`, `VLM_MODEL=llava:7b` ou `--no-caption`,
+> `TEXT_EMBED_MODEL=BAAI/bge-small-en-v1.5` + `TEXT_EMBED_DIM=384` dans `.env`.
+
+## Utilisation
+
+```bash
+# Interface
+streamlit run app.py
+
+# Ou en ligne de commande
+python scripts/ingest.py data/pdfs/attention_is_all_you_need.pdf --reset
+python scripts/ask.py "Quel score BLEU obtient le Transformer (big) en EN-DE ?"
+python scripts/ask.py "Décris la figure de l'architecture du Transformer"
+python scripts/ask.py "Qu'est-ce que le multi-head attention ?" --simple
+```
+
+Vérifier la base :
+```bash
+docker exec -it maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks GROUP BY t;"
+```
+
+## Structure
+
+```
+maintidoc/
+├── app.py                 # Interface Streamlit
+├── maintidoc/
+│   ├── config.py          # Paramètres (.env)
+│   ├── models.py          # BGE-M3, CLIP, Ollama (LLM + VLM captioning)
+│   ├── store.py           # PGVectorStore (texte / images)
+│   ├── ingestion.py       # Extraction texte/tableaux/images + indexation
+│   ├── retrieval.py       # Recherche texte, filtrée, texte→image, image→image
+│   ├── rag.py             # RAG simple
+│   └── agent.py           # Agent LangChain + outils
+├── scripts/ingest.py, ask.py
+├── docker-compose.yml     # pgvector/pgvector:pg16 (+ Ollama optionnel)
+└── docs/note_technique.md # Modèles, outils, limites, exemples Q/R
+```
+
+## Suite (étapes 2 à 4)
+Reranker fine-tuné (nDCG@5, MRR@10), sorties Pydantic · LangGraph + serveur MCP
+(`get_equipment_history`, `get_open_tickets`, `create_ticket` avec validation humaine) ·
+FastAPI + bot Telegram/Discord, Docker Compose complet, tests de sécurité.
