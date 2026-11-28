@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: maintidoc-pg
+    environment:
+      POSTGRES_USER: maintidoc
+      POSTGRES_PASSWORD: maintidoc
+      POSTGRES_DB: maintidoc
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maintidoc"]
+      interval: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: maintidoc-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    profiles: ["ollama"]   # optionnel : `docker compose --profile ollama up -d` si Ollama n'est pas installé en local
+
+volumes:
+  pgdata:
+  ollama:
