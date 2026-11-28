@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+data/images/*
+!data/images/.gitkeep
+.streamlit/secrets.toml
+.DS_Store

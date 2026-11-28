@@ -1,0 +1,26 @@
+# Indexation (LlamaIndex + PGVector)
+llama-index-core>=0.12,<0.15
+llama-index-readers-file>=0.4
+llama-index-vector-stores-postgres>=0.4
+llama-index-embeddings-huggingface>=0.5
+psycopg2-binary>=2.9
+asyncpg>=0.29
+pgvector>=0.3
+
+# Extraction PDF
+pymupdf>=1.24
+pillow>=10
+
+# Embeddings open source (BGE-M3) + CLIP
+sentence-transformers>=3.0
+torch>=2.2
+
+# Agent (LangChain + Ollama)
+langchain>=0.3,<1.0
+langchain-core>=0.3,<1.0
+langchain-ollama>=0.2
+
+# UI / utilitaires
+streamlit>=1.38
+python-dotenv>=1.0
+requests>=2.31
