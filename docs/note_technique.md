@@ -51,7 +51,29 @@ choix agent / RAG simple, photo jointe, affichage des outils appelés et des sou
 | Quel optimiseur et quel learning rate schedule ? | `recherche_documentaire` | Adam β1=0.9, β2=0.98, warmup 4000 steps [p.7] |
 | Quelle est la température de l'eau du radiateur ? | `recherche_documentaire` | « Information absente du document » (pas d'hallucination) |
 
+### Résultats observés (exécution locale)
+
+Configuration : `qwen3-vl:2b-instruct` (LLM + VLM), `BAAI/bge-small-en-v1.5` (384 d), CLIP ViT-B/32.
+Index : 23 passages, 3 tableaux, 3 images (+ 3 vecteurs CLIP).
+
+| Question | Résultat obtenu | Capture |
+|----------|-----------------|---------|
+| Score BLEU Transformer (big) EN-DE | 28.4 BLEU, cité [p.8, table] — correct | `screenshots/03_tableau.png` |
+| Figure de l'architecture | Image retrouvée [p.4, image] et décrite ; description partielle | `screenshots/04_image.png` |
+| Température de l'eau du radiateur | « Aucune information dans le contexte » — pas d'hallucination | `screenshots/06_hors_doc.png` |
+| Score BLEU, mode RAG simple | 28.4 BLEU, mêmes sources | `screenshots/07_rag_simple.png` |
+
+![Indexation](screenshots/02_indexation.png)
+![Question tableau](screenshots/03_tableau.png)
+![Question figure](screenshots/04_image.png)
+![Question hors document](screenshots/06_hors_doc.png)
+![RAG simple](screenshots/07_rag_simple.png)
+
 ## 5. Limites
+- Avec `qwen3-vl:2b-instruct`, l'agent n'a déclenché aucun outil de lui-même sur les questions testées :
+  le garde-fou de `agent.py` a forcé une recherche documentaire (`recherche_documentaire (forcée)`).
+  Le routage vers `recherche_tableaux` / `recherche_images` demande un modèle plus grand (ex. `qwen2.5:7b`).
+- Le VLM 2B produit des descriptions d'images répétitives (même phrase reprise en boucle).
 - Extraction des tableaux complexes imparfaite (cellules multi-lignes fusionnées, ex. Table 3) ;
   le texte de la page reste indexé en complément.
 - Les figures vectorielles sont détectées par heuristique (densité de tracés) ; une page peut

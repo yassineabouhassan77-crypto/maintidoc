@@ -72,6 +72,50 @@ Vérifier la base :
 docker exec -it maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks GROUP BY t;"
 ```
 
+## Captures d'écran
+
+Exécution locale avec `qwen3-vl:2b-instruct` (LLM + VLM) et `BAAI/bge-small-en-v1.5` (384 d).
+
+**Indexation du PDF** — 23 passages, 3 tableaux, 3 images indexés dans PGVector (exigences 1, 2, 5)
+
+![Indexation terminée](docs/screenshots/02_indexation.png)
+
+**Question sur un tableau** — « Quel score BLEU obtient le Transformer (big) en EN-DE ? » → 28.4, cité [p.8, table], sources dépliées (exigences 1, 4, 6)
+
+![Question tableau](docs/screenshots/03_tableau.png)
+
+**Question sur une figure** — « Décris la figure de l'architecture du Transformer. » → la source affiche l'image et sa description VLM (exigence 3)
+
+![Question figure](docs/screenshots/04_image.png)
+
+**Question hors document** — « Quelle est la température de l'eau du radiateur ? » → le système indique que l'information est absente, sans inventer (exigence 4)
+
+![Question hors document](docs/screenshots/06_hors_doc.png)
+
+**Mode RAG simple** — même question BLEU, pipeline sans agent (exigences 4 et 6 comparées)
+
+![RAG simple](docs/screenshots/07_rag_simple.png)
+
+**Contenu de PGVector**
+
+```
+$ docker exec maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks GROUP BY t;"
+   t   | count
+-------+-------
+ text  |    23
+ table |     3
+ image |     3
+
+$ docker exec maintidoc-pg psql -U maintidoc -c "SELECT count(*) AS images_clip FROM data_image_chunks;"
+ images_clip
+-------------
+           3
+```
+
+> Avec un modèle de 2B paramètres, l'agent n'appelle pas toujours ses outils de lui-même : le garde-fou
+> de `maintidoc/agent.py` force alors une recherche documentaire (affiché `recherche_documentaire (forcée)`),
+> ce qui garantit une réponse fondée sur le document.
+
 ## Structure
 
 ```
