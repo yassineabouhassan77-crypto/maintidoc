@@ -95,6 +95,15 @@ def run(agent: AgentExecutor, question: str, history: list[dict] | None = None,
     out = agent.invoke({"input": q, "chat_history": to_lc_history(history or [])})
     steps = [{"tool": a.tool, "input": a.tool_input if isinstance(a.tool_input, str) else json.dumps(a.tool_input)}
              for a, _ in out.get("intermediate_steps", [])]
+
+    # Garde-fou : un petit modèle peut répondre de mémoire sans appeler d'outil (citations
+    # inventées). Dans ce cas on force une recherche documentaire et une réponse fondée.
+    if not steps:
+        from .rag import answer
+
+        res = answer(question)
+        res["steps"] = [{"tool": "recherche_documentaire (forcée)", "input": question}]
+        return res
     # dédup des sources
     seen, sources = set(), []
     for h in _collected:
