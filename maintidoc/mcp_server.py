@@ -44,14 +44,6 @@ def rag_multimodal(question: str, image_path: str = "") -> str:
     return f"{res['answer']}\n\nSources :\n" + ("\n".join(refs) or "- aucune")
 
 
-def _unknown_equipment(equipment_id: str) -> str | None:
-    """Message d'erreur si l'équipement n'existe pas, None sinon."""
-    known = maintenance.known_equipment()
-    if maintenance.normalize_id(equipment_id) in known:
-        return None
-    return f"Équipement inconnu : « {equipment_id} ». Équipements connus : {', '.join(known) or 'aucun'}."
-
-
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def get_equipment_history(equipment_id: str) -> str:
     """Historique des interventions de maintenance d'un équipement, de la plus récente à la plus ancienne.
@@ -62,7 +54,7 @@ def get_equipment_history(equipment_id: str) -> str:
     Returns:
         date, type (préventive/corrective), statut, technicien et description de chaque intervention
     """
-    if msg := _unknown_equipment(equipment_id):
+    if msg := maintenance.unknown_equipment(equipment_id):
         return msg
     eq = maintenance.normalize_id(equipment_id)
     rows = maintenance.equipment_history(eq)
@@ -83,7 +75,7 @@ def get_open_tickets(equipment_id: str) -> str:
     Returns:
         numéro, titre, date d'ouverture, auteur et description de chaque ticket ouvert
     """
-    if msg := _unknown_equipment(equipment_id):
+    if msg := maintenance.unknown_equipment(equipment_id):
         return msg
     eq = maintenance.normalize_id(equipment_id)
     rows = maintenance.open_tickets(eq)
@@ -92,6 +84,28 @@ def get_open_tickets(equipment_id: str) -> str:
     lines = [f"- #{r['id']} {r['title']} (ouvert le {r['created_at']:%d/%m/%Y} par {r['created_by']}) : "
              f"{r['description']}" for r in rows]
     return f"{eq} : {len(rows)} ticket(s) ouvert(s)\n" + "\n".join(lines)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
+def create_ticket(equipment_id: str, title: str, description: str, approval_token: str) -> str:
+    """Crée un ticket de maintenance déjà approuvé par un humain.
+
+    Le jeton n'est valable que pour ce contenu exact : ne rien reformuler après l'approbation.
+    Sans jeton fourni par un humain, demander une approbation ; ne jamais en inventer un.
+
+    Args:
+        equipment_id: identifiant de l'équipement, ex. CMP-01
+        title: titre approuvé
+        description: description approuvée
+        approval_token: jeton remis par l'humain qui a approuvé ce contenu
+
+    Returns:
+        numéro du ticket créé, ou du ticket existant si la demande a déjà été traitée
+    """
+    t, created = maintenance.create_ticket(equipment_id, title, description, approval_token)
+    status = "créé" if created else "déjà existant, aucun doublon créé"
+    return (f"Ticket #{t['id']} {status} : {t['equipment_id']}, {t['title']} "
+            f"({t['statut']}, le {t['created_at']:%d/%m/%Y} par {t['created_by']})")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Données de démo maintenance : python scripts/seed_maintenance.py [--reset]
 
 Crée les tables si besoin (rejoue docker/init.sql, idempotent) : inutile de recréer le conteneur.
-Sans --reset, ne touche à rien si les tables contiennent déjà des données.
+Sans --reset, les interventions et tickets déjà présents ne sont pas modifiés.
 """
 import argparse
 import sys
@@ -15,7 +15,24 @@ from psycopg2.extras import execute_values  # noqa: E402
 
 from maintidoc.maintenance import connect  # noqa: E402
 
-# CMP-01..03 : compresseurs d'air à vis ; CNV-01..03 : convoyeurs à bande
+# (id, nom, famille) ; CNV-04 est une machine neuve : aucun historique, aucun ticket
+EQUIPEMENTS = [
+    ("CMP-01", "Compresseur d'air à vis n°1", "compresseur"),
+    ("CMP-02", "Compresseur d'air à vis n°2", "compresseur"),
+    ("CMP-03", "Compresseur d'air à vis n°3", "compresseur"),
+    ("CNV-01", "Convoyeur à bande n°1", "convoyeur"),
+    ("CNV-02", "Convoyeur à bande n°2", "convoyeur"),
+    ("CNV-03", "Convoyeur à bande n°3", "convoyeur"),
+    ("CNV-04", "Convoyeur à bande n°4", "convoyeur"),
+]
+
+# (nom, role) ; le rôle « lecteur » ne peut pas créer de ticket
+UTILISATEURS = [
+    ("K. Benali", "technicien"), ("S. Moreau", "technicien"), ("L. Haddad", "technicien"),
+    ("M. Lefèvre", "technicien"), ("A. Diallo", "technicien"),
+    ("C. Rousseau", "responsable"), ("P. Martin", "lecteur"),
+]
+
 # (equipment_id, date, technicien, type, description, statut)
 INTERVENTIONS = [
     ("CMP-01", "2026-03-10", "K. Benali", "préventive", "Visite 2000 h : vidange d'huile, remplacement du filtre à huile et du filtre à air.", "terminée"),
@@ -57,10 +74,13 @@ def seed(reset: bool = False) -> str:
         cur.execute((ROOT / "docker" / "init.sql").read_text(encoding="utf-8"))
         if reset:
             cur.execute("TRUNCATE interventions, tickets RESTART IDENTITY")
+        # référentiels : seules les lignes manquantes sont ajoutées
+        execute_values(cur, "INSERT INTO equipements (id, nom, famille) VALUES %s ON CONFLICT DO NOTHING", EQUIPEMENTS)
+        execute_values(cur, "INSERT INTO utilisateurs (nom, role) VALUES %s ON CONFLICT DO NOTHING", UTILISATEURS)
         cur.execute("SELECT (SELECT count(*) FROM interventions), (SELECT count(*) FROM tickets)")
         n_int, n_tic = cur.fetchone()
         if n_int or n_tic:
-            return (f"Déjà rempli ({n_int} interventions, {n_tic} tickets) : rien modifié. "
+            return (f"Déjà rempli ({n_int} interventions, {n_tic} tickets) : historique et tickets inchangés. "
                     "--reset efface tout et recharge la démo.")
         execute_values(cur, "INSERT INTO interventions (equipment_id, date, technicien, type, description, statut) "
                             "VALUES %s", INTERVENTIONS)

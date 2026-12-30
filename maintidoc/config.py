@@ -1,6 +1,6 @@
 """Configuration centralisée (lue depuis les variables d'environnement / .env)."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -37,6 +37,9 @@ class Settings:
     chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "64"))
     top_k: int = int(os.getenv("TOP_K", "5"))
     min_image_px: int = int(os.getenv("MIN_IMAGE_PX", "80"))
+
+    # Signature des jetons d'approbation (création de tickets) ; pas de valeur par défaut
+    approval_secret: str = field(default=os.getenv("APPROVAL_SECRET", ""), repr=False)
 
     # Dossiers
     data_dir: Path = ROOT / "data"

@@ -1,6 +1,17 @@
 -- Doit rester idempotent : rejoué par scripts/seed_maintenance.py sur une base existante.
 CREATE EXTENSION IF NOT EXISTS vector;
 
+CREATE TABLE IF NOT EXISTS equipements (
+    id      TEXT PRIMARY KEY,
+    nom     TEXT NOT NULL,
+    famille TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS utilisateurs (
+    nom  TEXT PRIMARY KEY,
+    role TEXT NOT NULL CHECK (role IN ('technicien', 'responsable', 'lecteur'))
+);
+
 CREATE TABLE IF NOT EXISTS interventions (
     id           SERIAL PRIMARY KEY,
     equipment_id TEXT NOT NULL,
@@ -20,7 +31,11 @@ CREATE TABLE IF NOT EXISTS tickets (
     statut         TEXT NOT NULL DEFAULT 'ouvert' CHECK (statut IN ('ouvert', 'fermé')),
     created_by     TEXT NOT NULL,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-    approval_token TEXT,  -- étape 3.3 : approbation humaine de la création
-    content_hash   TEXT   -- étape 3.3 : idempotence
+    approval_token TEXT,  -- empreinte SHA-256 du jeton d'approbation, jamais le jeton lui-même
+    content_hash   TEXT   -- empreinte SHA-256 de (equipment_id, title, description)
 );
 CREATE INDEX IF NOT EXISTS tickets_equipment_idx ON tickets (equipment_id, statut);
+-- Idempotence : un jeton ne crée qu'un ticket, et un même contenu n'est ouvert qu'une fois
+-- (il peut être recréé après fermeture, avec une nouvelle approbation).
+CREATE UNIQUE INDEX IF NOT EXISTS tickets_approval_uniq ON tickets (approval_token);
+CREATE UNIQUE INDEX IF NOT EXISTS tickets_open_content_uniq ON tickets (content_hash) WHERE statut = 'ouvert';
