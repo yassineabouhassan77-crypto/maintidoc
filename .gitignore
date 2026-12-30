@@ -5,5 +5,8 @@ venv/
 .env
 data/images/*
 !data/images/.gitkeep
+# manuels constructeurs : protégés par le droit d'auteur, à garder en local
+data/pdfs/*
+!data/pdfs/attention_is_all_you_need.pdf
 .streamlit/secrets.toml
 .DS_Store
