@@ -92,6 +92,9 @@ python scripts/assistant.py "Fais le point sur CNV-02"
 python scripts/assistant.py "Ouvre un ticket pour CMP-03 : fuite d'huile" --user "S. Moreau"
 ```
 
+Le même assistant est disponible dans l'interface (`streamlit run app.py`), mode **Assistant maintenance
+(LangGraph + MCP)**, avec les boutons Approuver / Refuser.
+
 **Création de ticket** : le graphe s'arrête et affiche le contenu exact ; rien n'est créé sans l'accord d'un humain.
 L'accord produit un jeton signé, valable 15 minutes, lié à ce contenu et à cet utilisateur. Le serveur MCP vérifie
 le jeton et le rôle, et une demande répétée ne crée pas de doublon.

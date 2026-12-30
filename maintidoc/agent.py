@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
 from .config import settings
+from .models import GEN_OPTIONS
 from .retrieval import Hit, format_context, search_by_image, search_images, search_text
 
 # Les sources retrouvées pendant un tour d'agent sont collectées ici pour l'UI.
@@ -61,12 +62,12 @@ Tu disposes d'outils de recherche dans un index PGVector multimodal. Méthode :
    Photo fournie par l'utilisateur → recherche_par_image.
 3. Réponds UNIQUEMENT à partir des résultats des outils ; cite chaque information au format
    [document, p.N]. Si rien n'est trouvé, dis-le honnêtement.
-4. Réponds dans la langue de l'utilisateur, de façon structurée et concise.
+4. Réponds dans la langue de l'utilisateur, de façon structurée, en 5 phrases maximum et sans répétition.
 Tu ne pilotes aucun équipement et ne remplaces pas un technicien habilité."""
 
 
 def build_agent(verbose: bool = False) -> AgentExecutor:
-    llm = ChatOllama(model=settings.llm_model, base_url=settings.ollama_url, temperature=0.1)
+    llm = ChatOllama(model=settings.llm_model, base_url=settings.ollama_url, temperature=0.1, **GEN_OPTIONS)
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM),
         MessagesPlaceholder("chat_history"),
@@ -101,8 +102,10 @@ def run(agent: AgentExecutor, question: str, history: list[dict] | None = None,
     if not steps:
         from .rag import answer
 
-        res = answer(question)
+        res = answer(question, image_path=image_path)
         res["steps"] = [{"tool": "recherche_documentaire (forcée)", "input": question}]
+        if image_path:
+            res["steps"].append({"tool": "recherche_par_image (forcée)", "input": image_path})
         return res
     # dédup des sources
     seen, sources = set(), []

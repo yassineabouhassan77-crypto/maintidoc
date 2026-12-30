@@ -74,6 +74,9 @@ Index : 23 passages, 3 tableaux, 3 images (+ 3 vecteurs CLIP).
   le garde-fou de `agent.py` a forcé une recherche documentaire (`recherche_documentaire (forcée)`).
   Le routage vers `recherche_tableaux` / `recherche_images` demande un modèle plus grand (ex. `qwen2.5:7b`).
 - Le VLM 2B produit des descriptions d'images répétitives (même phrase reprise en boucle).
+- Le même défaut touchait les réponses. Mesure sur 3 questions × 3 tirages (part des suites de 8 mots déjà écrites) :
+  13 % en moyenne avant, 0 % avec une consigne de 5 phrases maximum et `repeat_penalty=1.05`. Réponses justes : 9/9
+  dans les deux cas ; réponses avec citation : 9/9 avant, 8/9 après.
 - Extraction des tableaux complexes imparfaite (cellules multi-lignes fusionnées, ex. Table 3) ;
   le texte de la page reste indexé en complément.
 - Les figures vectorielles sont détectées par heuristique (densité de tracés) ; une page peut

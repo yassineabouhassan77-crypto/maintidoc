@@ -1,10 +1,13 @@
 """Interface Streamlit de MaintiDoc — chargement PDF, questions, réponses sourcées."""
 import tempfile
+import uuid
 from pathlib import Path
 
 import streamlit as st
 
 from maintidoc.config import settings
+
+GRAPH_MODE = "Assistant maintenance (LangGraph + MCP)"
 
 st.set_page_config(page_title="MaintiDoc — RAG multimodal agentique", page_icon="🔧", layout="wide")
 st.title("🔧 MaintiDoc")
@@ -48,10 +51,14 @@ with st.sidebar:
         c3.metric("Images", s["images"])
 
     st.header("2. Mode")
-    mode = st.radio("Pipeline", ["Agent LangChain (outils)", "RAG simple"], index=0)
+    mode = st.radio("Pipeline", ["Agent LangChain (outils)", "RAG simple", GRAPH_MODE], index=0)
+    if mode == GRAPH_MODE:
+        st.caption("Nécessite le serveur MCP : `python -m maintidoc.mcp_server`")
+        user = st.text_input("Ton nom (pour approuver un ticket)", placeholder="S. Moreau")
     photo = st.file_uploader("Joindre une photo (optionnel)", type=["png", "jpg", "jpeg"])
     if st.button("🗑️ Effacer la conversation", use_container_width=True):
         st.session_state["history"] = []
+        st.session_state.pop("pending", None)
 
 # ------------------------------------------------------------------ chat
 st.session_state.setdefault("history", [])
@@ -76,7 +83,45 @@ for m in st.session_state["history"]:
             st.caption("🛠️ Outils : " + " → ".join(f"`{s['tool']}`" for s in m["steps"]))
         render_sources(m.get("sources"))
 
-question = st.chat_input("Pose ta question (ex. « Que montre la figure de l'architecture du Transformer ? »)")
+
+def graph_message(state):
+    return {"role": "assistant", "content": state["answer"], "sources": [],
+            "steps": [{"tool": r["tool"]} for r in state.get("results", [])]}
+
+
+# Ticket en attente : le graphe est en pause, rien n'est créé sans clic sur « Approuver ».
+if pending := st.session_state.get("pending"):
+    from langgraph.types import Command
+
+    from maintidoc.graph import run_turn
+
+    ticket = pending["ticket"]
+    with st.container(border=True):
+        st.subheader("Ticket à valider")
+        # st.text et non st.markdown : le contenu approuvé est affiché tel quel
+        st.text(f"Équipement : {ticket['equipment_id']}\nTitre : {ticket['title']}\n"
+                f"Description : {ticket['description']}")
+        with st.expander("Tickets déjà ouverts sur cet équipement"):
+            st.text(pending["existing"])
+        name = user.strip() if mode == GRAPH_MODE else ""
+        if not name:
+            st.info("Choisis le mode Assistant maintenance et indique ton nom pour approuver.")
+        c1, c2 = st.columns(2)
+        approve = c1.button("✅ Approuver", type="primary", disabled=not name, use_container_width=True)
+        refuse = c2.button("❌ Refuser", use_container_width=True)
+    if approve or refuse:
+        try:
+            state = run_turn(Command(resume={"approved": approve, "user": name}), pending["thread_id"],
+                             st.session_state["checkpointer"])
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Erreur : {e}\n\nVérifie que le serveur MCP tourne, puis réessaie.")
+            st.stop()
+        del st.session_state["pending"]
+        st.session_state["history"].append(graph_message(state))
+        st.rerun()
+
+question = st.chat_input("Pose ta question (ex. « Que montre la figure de l'architecture du Transformer ? »)",
+                         disabled="pending" in st.session_state)
 if question:
     with st.chat_message("user"):
         st.markdown(question)
@@ -95,13 +140,30 @@ if question:
                     if "agent" not in st.session_state:
                         st.session_state["agent"] = build_agent()
                     res = run(st.session_state["agent"], question, st.session_state["history"], img_path)
+                elif mode == GRAPH_MODE:
+                    from langgraph.checkpoint.memory import InMemorySaver
+
+                    from maintidoc.graph import run_turn
+
+                    saver = st.session_state.setdefault("checkpointer", InMemorySaver())
+                    thread_id = str(uuid.uuid4())
+                    state = run_turn({"question": question, "image_path": img_path or ""}, thread_id, saver)
+                    if interrupts := state.get("__interrupt__"):
+                        value = interrupts[0].value
+                        st.session_state["pending"] = {"thread_id": thread_id, "ticket": value["ticket"],
+                                                       "existing": value["tickets_ouverts"]}
+                        st.session_state["history"].append({"role": "user", "content": question})
+                        st.rerun()
+                    msg = graph_message(state)
+                    res = {"answer": msg["content"], "steps": msg["steps"], "sources": []}
                 else:
                     from maintidoc.rag import answer
 
-                    res = answer(question)
+                    res = answer(question, image_path=img_path)
                     res["steps"] = []
             except Exception as e:  # noqa: BLE001
-                st.error(f"Erreur : {e}\n\nVérifie que PostgreSQL (docker compose up -d) et Ollama tournent.")
+                st.error(f"Erreur : {e}\n\nVérifie que PostgreSQL (docker compose up -d) et Ollama "
+                         "tournent, ainsi que le serveur MCP en mode Assistant maintenance.")
                 st.stop()
         st.markdown(res["answer"])
         if res["steps"]:

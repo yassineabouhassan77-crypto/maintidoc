@@ -12,6 +12,11 @@ from .config import settings
 
 log = logging.getLogger(__name__)
 
+# Un petit modèle peut répéter les mêmes phrases en boucle : pénalité calculée sur les 256 derniers
+# tokens (64 par défaut, trop court pour une phrase entière) et longueur de réponse bornée.
+# Rester à 1.05 : à 1.15, les réponses de qwen3-vl:2b s'allongeaient et bouclaient encore.
+GEN_OPTIONS = {"repeat_penalty": 1.05, "repeat_last_n": 256, "num_predict": 700}
+
 
 @lru_cache(maxsize=1)
 def text_embedder():
@@ -47,7 +52,7 @@ def ollama_generate(prompt: str, model: str | None = None, images: list[str] | N
         "model": model or settings.llm_model,
         "prompt": prompt,
         "stream": False,
-        "options": {"temperature": temperature},
+        "options": {"temperature": temperature, **GEN_OPTIONS},
     }
     if system:
         payload["system"] = system

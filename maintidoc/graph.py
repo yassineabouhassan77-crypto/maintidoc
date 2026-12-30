@@ -9,6 +9,7 @@ Le serveur MCP doit tourner : python -m maintidoc.mcp_server
 """
 from __future__ import annotations
 
+import asyncio
 import operator
 import os
 import re
@@ -184,4 +185,14 @@ def build_graph(tools: dict[str, BaseTool], checkpointer: Any = None):
     g.add_conditional_edges("rediger", lambda s: "approuver" if s.get("draft") else END, ["approuver", END])
     g.add_conditional_edges("approuver", lambda s: "creer" if s.get("approved_by") else END, ["creer", END])
     g.add_edge("creer", END)
-    return g.compile(checkpointer=checkpointer or InMemorySaver())
+    return g.compile(checkpointer=InMemorySaver() if checkpointer is None else checkpointer)
+
+
+def run_turn(payload: Any, thread_id: str, checkpointer: InMemorySaver) -> dict[str, Any]:
+    """Version synchrone pour Streamlit. Le graphe est reconstruit à chaque appel (ses clients HTTP sont
+    liés à une boucle asyncio) ; c'est `checkpointer` qui garde le graphe en pause entre deux clics."""
+    async def go() -> dict[str, Any]:
+        graph = build_graph(await load_tools(), checkpointer)
+        return await graph.ainvoke(payload, {"configurable": {"thread_id": thread_id}})
+
+    return asyncio.run(go())
