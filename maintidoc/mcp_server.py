@@ -10,7 +10,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from maintidoc import maintenance
+from maintidoc import maintenance, models
 from maintidoc.agent import build_agent, run
 
 # 127.0.0.1 par défaut : le serveur n'a pas d'authentification et lit des fichiers locaux
@@ -109,5 +109,9 @@ def create_ticket(equipment_id: str, title: str, description: str, approval_toke
 
 
 if __name__ == "__main__":
+    # chargés ici plutôt qu'à la première question, qui dépassait sinon le délai de 60 s de l'Inspector
+    print("Chargement des modèles d'embeddings…", flush=True)
+    models.text_embedder()
+    models.clip_model()
     print(f"Serveur MCP MaintiDoc : http://{HOST}:{PORT}/mcp", flush=True)
     mcp.run(transport="streamable-http")

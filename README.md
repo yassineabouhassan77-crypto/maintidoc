@@ -72,6 +72,33 @@ Vérifier la base :
 docker exec -it maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks GROUP BY t;"
 ```
 
+## Étape 3 : serveur MCP et orchestration LangGraph
+
+```
+analyser ─┬─► documentation (rag_multimodal) ────────┐
+          ├─► historique    (get_equipment_history) ─┼─► synthetiser
+          ├─► tickets       (get_open_tickets) ──────┘
+          └─► rediger ─► approuver (pause humaine) ─► creer (create_ticket)
+```
+
+Dans `.env`, renseigner `APPROVAL_SECRET` (commande de génération dans `.env.example`), puis :
+
+```bash
+python scripts/seed_maintenance.py     # tables + données de démo (6 machines avec historique, 1 neuve)
+python -m maintidoc.mcp_server         # serveur MCP : http://127.0.0.1:8765/mcp
+
+# dans un autre terminal
+python scripts/assistant.py "Fais le point sur CNV-02"
+python scripts/assistant.py "Ouvre un ticket pour CMP-03 : fuite d'huile" --user "S. Moreau"
+```
+
+**Création de ticket** : le graphe s'arrête et affiche le contenu exact ; rien n'est créé sans l'accord d'un humain.
+L'accord produit un jeton signé, valable 15 minutes, lié à ce contenu et à cet utilisateur. Le serveur MCP vérifie
+le jeton et le rôle, et une demande répétée ne crée pas de doublon.
+
+> Limite : le nom passé à `--user` n'est pas authentifié (prévu à l'étape 4). Le serveur MCP n'écoute donc que
+> sur `127.0.0.1`.
+
 ## Captures d'écran
 
 Exécution locale avec `qwen3-vl:2b-instruct` (LLM + VLM) et `BAAI/bge-small-en-v1.5` (384 d).
@@ -128,13 +155,16 @@ maintidoc/
 │   ├── ingestion.py       # Extraction texte/tableaux/images + indexation
 │   ├── retrieval.py       # Recherche texte, filtrée, texte→image, image→image
 │   ├── rag.py             # RAG simple
-│   └── agent.py           # Agent LangChain + outils
-├── scripts/ingest.py, ask.py
+│   ├── agent.py           # Agent LangChain + outils
+│   ├── maintenance.py     # Équipements, interventions, tickets (PostgreSQL)
+│   ├── approvals.py       # Jetons d'approbation signés
+│   ├── mcp_server.py      # Serveur MCP (4 outils)
+│   └── graph.py           # Graphe LangGraph + validation humaine
+├── scripts/ingest.py, ask.py, seed_maintenance.py, approve_ticket.py, assistant.py
 ├── docker-compose.yml     # pgvector/pgvector:pg16 (+ Ollama optionnel)
 └── docs/note_technique.md # Modèles, outils, limites, exemples Q/R
 ```
 
-## Suite (étapes 2 à 4)
-Reranker fine-tuné (nDCG@5, MRR@10), sorties Pydantic · LangGraph + serveur MCP
-(`get_equipment_history`, `get_open_tickets`, `create_ticket` avec validation humaine) ·
+## Suite (étapes 2 et 4)
+Reranker fine-tuné (nDCG@5, MRR@10), sorties Pydantic ·
 FastAPI + bot Telegram/Discord, Docker Compose complet, tests de sécurité.
