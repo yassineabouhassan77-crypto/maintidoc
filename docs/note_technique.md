@@ -58,21 +58,24 @@ choix agent / RAG simple, photo jointe, affichage des outils appelés et des sou
 
 ### Résultats observés (exécution locale)
 
-Configuration : `qwen3-vl:2b-instruct` (LLM + VLM), `BAAI/bge-small-en-v1.5` (384 d), CLIP ViT-B/32.
-Index : 23 passages, 3 tableaux, 3 images (+ 3 vecteurs CLIP).
+Configuration : `qwen3.5:4b` (réponses), `qwen3-vl:2b-instruct` (images), `intfloat/multilingual-e5-small` (384 d),
+CLIP ViT-B/32, reranker fine-tuné. Index de démonstration (l'article seul) : 31 passages, 5 passages de tableaux,
+3 images (+ 3 vecteurs CLIP).
 
 | Question | Résultat obtenu | Capture |
 |----------|-----------------|---------|
-| Score BLEU Transformer (big) EN-DE | 28.4 BLEU, cité [p.8, table] — correct | `screenshots/03_tableau.png` |
-| Figure de l'architecture | Image retrouvée [p.4, image] et décrite ; description partielle | `screenshots/04_image.png` |
-| Température de l'eau du radiateur | « Aucune information dans le contexte » — pas d'hallucination | `screenshots/06_hors_doc.png` |
-| Score BLEU, mode RAG simple | 28.4 BLEU, mêmes sources | `screenshots/07_rag_simple.png` |
+| Score BLEU Transformer (big) EN-FR | 41.0, cité p.8 avec l'extrait du tableau — correct | `screenshots/03_tableau.png` |
+| Figure de l'architecture | Bonne figure retrouvée [p.3, image] et affichée avec sa description | `screenshots/04_image.png` |
+| Température de l'eau du radiateur | « Les documents indexés ne contiennent pas cette information. » — pas d'hallucination | `screenshots/06_hors_doc.png` |
+| Score BLEU EN-DE, mode RAG simple | 28.4, justifié par le tableau p.8 et le résumé p.1 | `screenshots/07_rag_simple.png` |
+| Point sur CNV-02 (assistant) | 3 interventions et 1 ticket ouvert, conformes à la base | `screenshots/08_assistant.png` |
 
 ![Indexation](screenshots/02_indexation.png)
 ![Question tableau](screenshots/03_tableau.png)
 ![Question figure](screenshots/04_image.png)
 ![Question hors document](screenshots/06_hors_doc.png)
 ![RAG simple](screenshots/07_rag_simple.png)
+![Assistant maintenance](screenshots/08_assistant.png)
 
 ## 5. Évaluation de la recherche (étape 2)
 

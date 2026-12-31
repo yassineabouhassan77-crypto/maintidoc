@@ -200,13 +200,19 @@ pytest -m llm     # instructions cachées dans un manuel, un ticket ou une quest
 
 ## Captures d'écran
 
-Exécution locale avec `qwen3-vl:2b-instruct` (LLM + VLM) et `BAAI/bge-small-en-v1.5` (384 d).
+Exécution locale avec la version actuelle : `qwen3.5:4b` (réponses), `qwen3-vl:2b-instruct` (images),
+`intfloat/multilingual-e5-small` (384 d) et le reranker fine-tuné. Base de démonstration : seul l'article
+« Attention is all you need » est indexé ; les équipements, les noms et les tickets sont fictifs.
 
-**Indexation du PDF** — 23 passages, 3 tableaux, 3 images indexés dans PGVector (exigences 1, 2, 5)
+**Connexion** — poser une question est libre ; indexer un manuel ou gérer les tickets demande une connexion
+
+![Connexion](docs/screenshots/01_connexion.png)
+
+**Indexation du PDF** — 31 passages, 5 passages de tableaux, 3 images indexés dans PGVector (exigences 1, 2, 5)
 
 ![Indexation terminée](docs/screenshots/02_indexation.png)
 
-**Question sur un tableau** — « Quel score BLEU obtient le Transformer (big) en EN-DE ? » → 28.4, cité [p.8, table], sources dépliées (exigences 1, 4, 6)
+**Question sur un tableau** — « Quel score BLEU obtient le Transformer (big) en EN-FR ? » → 41.0, avec la page et l'extrait exact du tableau (exigences 1, 4, 6)
 
 ![Question tableau](docs/screenshots/03_tableau.png)
 
@@ -218,29 +224,38 @@ Exécution locale avec `qwen3-vl:2b-instruct` (LLM + VLM) et `BAAI/bge-small-en-
 
 ![Question hors document](docs/screenshots/06_hors_doc.png)
 
-**Mode RAG simple** — même question BLEU, pipeline sans agent (exigences 4 et 6 comparées)
+**Mode RAG simple** — score BLEU en EN-DE, pipeline sans agent : 28.4, justifié par deux extraits (exigences 4 et 6)
 
 ![RAG simple](docs/screenshots/07_rag_simple.png)
 
-**Contenu de PGVector**
+**Assistant maintenance** — « Fais le point sur CNV-02 » : résumé, puis les données de la base telles quelles (étape 3)
+
+![Assistant maintenance](docs/screenshots/08_assistant.png)
+
+**Création d'un ticket** — rien n'est écrit dans la base avant l'accord de l'utilisateur (étape 3)
+
+![Ticket à valider](docs/screenshots/09_ticket_a_valider.png)
+
+![Ticket créé](docs/screenshots/10_ticket_cree.png)
+
+**Contenu de PGVector** (même base de démonstration)
 
 ```
-$ docker exec maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks GROUP BY t;"
+$ docker exec maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks_e5 GROUP BY t;"
    t   | count
 -------+-------
- text  |    23
- table |     3
+ text  |    31
+ table |     5
  image |     3
 
-$ docker exec maintidoc-pg psql -U maintidoc -c "SELECT count(*) AS images_clip FROM data_image_chunks;"
+$ docker exec maintidoc-pg psql -U maintidoc -c "SELECT count(*) AS images_clip FROM data_image_chunks_v2;"
  images_clip
 -------------
            3
 ```
 
-> Avec un modèle de 2B paramètres, l'agent n'appelle pas toujours ses outils de lui-même : le garde-fou
-> de `maintidoc/agent.py` force alors une recherche documentaire (affiché `recherche_documentaire (forcée)`),
-> ce qui garantit une réponse fondée sur le document.
+> Quand l'agent ne trouve rien ou n'appelle pas ses outils, le garde-fou de `maintidoc/agent.py` relance une
+> recherche documentaire (affiché `recherche_documentaire (forcée)`) avant de répondre.
 
 ## Structure
 
