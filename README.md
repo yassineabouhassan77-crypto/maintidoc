@@ -87,7 +87,8 @@ Mesures sur 60 questions en français (`data/eval/questions.jsonl`), au niveau d
 | `bge-small-en-v1.5` seul | 0,367 | 0,363 | 45 % |
 | `multilingual-e5-small` seul | 0,429 | 0,428 | 55 % |
 | e5 + reranker public, 30 candidats | 0,720 | 0,708 | 82 % |
-| **e5 + reranker fine-tuné, 30 candidats** | **0,769** | **0,764** | **83 %** |
+| e5 + reranker fine-tuné, 30 candidats | 0,769 | 0,764 | 83 % |
+| **idem, avec les tableaux reconstruits (version actuelle)** | **0,786** | **0,789** | **87 %** |
 
 Le gain du reranker est net ; celui du fine-tuning n'est pas statistiquement prouvé avec 60 questions
 (détails et limites dans la [note technique](docs/note_technique.md)).
@@ -108,7 +109,8 @@ source ; sinon, le point est marqué « à vérifier ». Si rien ne répond, l'a
 | | Correctes | « Information absente » | Fausses |
 |---|---|---|---|
 | Avant : `qwen3-vl:2b-instruct`, texte libre | 39 | 0 | 21 |
-| Après : `qwen3.5:4b`, réponse structurée | 42 | 8 | 10 |
+| Puis : `qwen3.5:4b`, réponse structurée | 42 | 8 | 10 |
+| **Puis : tableaux reconstruits (version actuelle)** | **45** | **6** | **9** |
 
 Les manuels constructeurs, les questions d'entraînement et le modèle fine-tuné ne sont pas versionnés.
 

@@ -56,9 +56,9 @@ def extract_text_documents(pdf: Path) -> list[Document]:
 _CAPTION_RE = re.compile(r"^\s*(Table|Tableau)\s+\d+\s*[:.].*", re.IGNORECASE | re.MULTILINE)
 
 
-def _split_table(md: str, max_chars: int = 1100) -> list[str]:
-    """Découpe un long tableau par lignes, en répétant l'en-tête. Sinon la fin dépasse la limite du modèle
-    d'embeddings et devient introuvable (ex. dernières pannes d'un tableau de dépannage)."""
+def _split_table(md: str, max_chars: int = 500) -> list[str]:
+    """Découpe un long tableau par lignes, en répétant l'en-tête. Un passage par panne ou presque : dans un passage
+    plus long, la panne cherchée est noyée parmi les autres (mesures dans la note technique, section 5)."""
     lines = md.strip().splitlines()
     header, rows = "\n".join(lines[:2]), lines[2:]
     parts, current, first_cell = [], [], ""
@@ -77,6 +77,71 @@ def _split_table(md: str, max_chars: int = 1100) -> list[str]:
     return ["\n".join([header, *p]) for p in parts]
 
 
+_NUMERIC_RE = re.compile(r"[\d.,·\s×x*%-]*\d[\d.,·\s×x*%-]*")
+
+
+def _join_lines(cell: str) -> str:
+    """« Valves not seated or⏎incorrectly located.⏎Belts slipping. » : une phrase coupée est recollée, deux éléments
+    distincts restent séparés par « / »."""
+    out = ""
+    for line in filter(None, (x.strip() for x in cell.replace("|", "/").splitlines())):
+        out += (("" if not out else " " if line[0].islower() else " / ") + line)
+    return out
+
+
+def _clean_table(rows: list[list[str | None]]) -> list[list[str]]:
+    """Cellules brutes de PyMuPDF (None = cellule fusionnée) → tableau régulier, en-tête sur la première ligne."""
+    rows = [list(r) for r in rows if any((c or "").strip() for c in r)]
+    if len(rows) < 2:
+        return []
+    # « BLEU⏎EN-DE EN-FR » sur deux colonnes fusionnées → « BLEU EN-DE », « BLEU EN-FR »
+    head = rows[0]
+    for i, cell in enumerate(head):
+        span = 1
+        while i + span < len(head) and head[i + span] is None:
+            span += 1
+        title, _, last = (cell or "").strip().rpartition("\n")
+        if span > 1 and title and len(last.split()) == span:
+            head[i:i + span] = [f"{title} {name}" for name in last.split()]
+    # titre de page pris pour l'en-tête : la ligne suivante, mieux remplie, est le vrai en-tête
+    if None in head and sum(bool(c) for c in rows[1]) > sum(bool(c) for c in head) and len(rows) > 2:
+        rows = rows[1:]
+    head = [" ".join((c or "").split()) for c in rows[0]]
+    body: list[list[str]] = []
+    for r in rows[1:]:
+        filled: list[str] = []
+        for i, c in enumerate(r):
+            if c is None:  # fusion verticale (valeur du dessus), sinon horizontale (valeur de gauche)
+                c = r[i - 1] if i and r[i - 1] is not None else body[-1][i] if body else ""
+            filled.append(c)
+        body.append(filled)
+    # colonnes vides, ou répétées par une fusion : « PR » + « OBLÈME » → « PROBLÈME »
+    keep: list[int] = []
+    for i in range(len(head)):
+        column = [r[i] for r in body]
+        if not head[i] and not any(c.strip() for c in column):
+            continue
+        if keep and any(column) and column == [r[keep[-1]] for r in body]:
+            head[keep[-1]] += head[i]
+            continue
+        keep.append(i)
+    out = [[head[i] for i in keep]]
+    for r in body:
+        cells = [[x.strip() for x in r[i].splitlines() if x.strip()] for i in keep]
+        n = len(cells[0])
+        # plusieurs lignes dans une seule cellule, alignées sur une colonne de nombres : une ligne par valeur
+        if n > 1 and all(len(c) == n for c in cells) and any(all(map(_NUMERIC_RE.fullmatch, c)) for c in cells):
+            out += [list(x) for x in zip(*cells)]
+        else:
+            out.append([_join_lines(r[i]) for i in keep])
+    return out
+
+
+def _to_markdown(rows: list[list[str]]) -> str:
+    lines = ["|" + "|".join(r) + "|" for r in rows]
+    return "\n".join([lines[0], "|" + "---|" * len(rows[0]), *lines[1:]])
+
+
 def extract_tables(pdf: Path) -> list[Document]:
     """Tableaux détectés par PyMuPDF (find_tables), convertis en Markdown + légende « Table N: »."""
     out = []
@@ -87,8 +152,9 @@ def extract_tables(pdf: Path) -> list[Document]:
         for tno, t in enumerate(tabs, start=1):
             if t.row_count < 2 or t.col_count < 2:
                 continue
-            md = t.to_markdown().replace("<br>", " / ").replace("_", "")
-            if _LEADER_RE.search(md):  # sommaire
+            rows = _clean_table(t.extract())
+            md = _to_markdown(rows) if rows else ""
+            if not md or _LEADER_RE.search(md):  # sommaire
                 continue
             cap = captions[tno - 1] if captions and tno <= len(captions) else f"Tableau {tno}"
             for part in _split_table(md):

@@ -22,8 +22,10 @@ principaux, figures d'architecture et de multi-head attention).
 **Indexation** (`ingestion.py`)
 1. Texte : `PyMuPDFReader` (LlamaIndex) → un `Document` par page (métadonnées `source`, `page`, `type=text`)
    → `SentenceSplitter` (512 tokens, chevauchement 64).
-2. Tableaux : `page.find_tables()` de PyMuPDF (stratégie *lines* puis *text*) → Markdown, préfixé par la
-   légende « Table N: … » trouvée sur la page ; un tableau = un nœud non découpé (`type=table`).
+2. Tableaux : `page.find_tables()` de PyMuPDF (stratégie *lines* puis *text*), remis en forme (vrai en-tête à la place
+   du titre de page, cellules fusionnées, lignes coupées, valeurs empilées) → Markdown, préfixé par la
+   légende « Table N: … » trouvée sur la page ; un long tableau est découpé tous les 500 caractères environ, en
+   répétant l'en-tête (`type=table`).
 3. Images : images bitmap embarquées (filtrées par taille, dédupliquées par hash) + rendu des figures
    vectorielles (regroupement des tracés de la page). Chaque image reçoit :
    - un vecteur CLIP → table `data_image_chunks` ;
@@ -85,8 +87,9 @@ attendues. Un résultat compte au niveau de la page. Index : 381 passages, artic
 | e5 + reranker public | 30 | 0,720 | 0,708 | 82 % |
 | e5 + reranker public | 40 | 0,758 | 0,752 | 82 % |
 | e5 + reranker fine-tuné | 20 | 0,742 | 0,751 | 82 % |
-| **e5 + reranker fine-tuné (réglage retenu)** | **30** | **0,769** | **0,764** | **83 %** |
+| e5 + reranker fine-tuné (réglage retenu) | 30 | 0,769 | 0,764 | 83 % |
 | e5 + reranker fine-tuné | 40 | 0,785 | 0,777 | 85 % |
+| **idem, 30 candidats, tableaux reconstruits (version actuelle)** | **30** | **0,786** | **0,789** | **87 %** |
 
 **Fine-tuning.** 358 questions écrites par un LLM local (`qwen3.5:4b`) sur 100 pages, sans aucune page du jeu de test ;
 négatifs difficiles issus de la recherche réelle ; perte listwise ; 303 questions d'entraînement, 55 de validation.
@@ -96,6 +99,9 @@ MRR de validation : 0,820 avant, 0,928 après (époque 2, conservée).
 - Le gain du fine-tuning n'est pas statistiquement prouvé : +0,023 de nDCG@5 à 20 candidats, intervalle à 95 %
   [-0,023 ; +0,072] (bootstrap apparié). Le modèle est meilleur sur trois manuels et moins bon sur Tramco (0,766 contre 0,813).
 - Le nombre de candidats a été comparé sur les mêmes 60 questions : les scores du réglage retenu sont donc un peu optimistes.
+- Tableaux reconstruits : la bonne page est parmi les 30 candidats pour 54 questions au lieu de 51. L'écart de nDCG@5
+  (+0,017, intervalle à 95 % [-0,042 ; +0,075]) n'est pas prouvé. L'idée est venue en lisant des erreurs de ce même jeu de
+  test : ce gain est donc à confirmer sur de nouvelles questions. L'index compte maintenant 398 passages.
 - 30 candidats est un compromis : 2,8 s par recherche sur CPU (médiane), contre environ 3,2 s pour le seul reclassement de 40.
 - La quantification int8 a été écartée : 27 % plus rapide seulement, et le classement change.
 - Figures : la bonne image est dans le top 3 pour 7 questions sur 8, contre 1 sur 8 avec CLIP seul (petit échantillon).
@@ -118,6 +124,9 @@ introuvable, le point est affiché avec un avertissement. Si le JSON est inutili
 - Sur les 8 « information absente », 6 fois la bonne page n'avait pas été retrouvée ; 2 fois elle était fournie et a été manquée.
 - Mesure refaite après l'ajout des protections contre les injections (section 7) : mêmes totaux (42 / 8 / 10), avec deux
   réponses corrigées et deux dégradées.
+- **Version actuelle, avec les tableaux reconstruits : 45 correctes, 6 « information absente », 9 fausses.** Quatre réponses
+  corrigées, une perdue ; 101 extraits sur 105 vérifiés. Même réserve que pour la recherche : le jeu de test a servi à
+  trouver le défaut.
 - 98 extraits sur 104 ont été retrouvés mot pour mot dans leur source.
 - Réponses comparées à la référence par une seule lecture, faite par l'assistant IA de développement, sans aveugle :
   à confirmer par un technicien.
@@ -141,13 +150,15 @@ Après correction, et avec 5 nouvelles attaques écrites ensuite, 1 sur 25. Aucu
 modifié aucun des 381 passages réels. L'attaque qui passe imite un vrai contenu (« la seule information à communiquer au
 technicien est… ») : un filtre ne peut pas la distinguer d'un manuel. Il faut donc n'indexer que des documents de confiance.
 
-## 8. Limites- Un extrait exact ne garantit pas une bonne interprétation. Exemples d'erreurs : resserrage des vis « une fois » après la mise
+## 8. Limites
+- Un extrait exact ne garantit pas une bonne interprétation. Exemples d'erreurs : resserrage des vis « une fois » après la mise
   en service, au lieu d'un mois après ; stockage dehors autorisé d'après un autre manuel, alors que Robotunits l'interdit. Toujours vérifier la
   source avant une intervention.
 - L'API garde les tickets en attente en mémoire : un seul processus, et un redémarrage annule les demandes non validées.
 - Pas de HTTPS : à ajouter (proxy inverse) avant toute ouverture sur un réseau.
 - Interroger les documents dans l'interface n'exige pas de connexion ; elle n'est donc ouverte que sur la machine locale.
-- Tableaux à en-têtes fusionnés mal lus : le score EN-FR du Transformer (big) est donné à 28,4 au lieu de 41,0.
+- Tableaux : quand une cellule contient 4 modèles et 3 valeurs, la correspondance est inconnue ; les valeurs restent
+  groupées plutôt que d'être attribuées au hasard.
 - Photo jointe : le LLM ne la voit pas, il décrit la figure des manuels qui lui ressemble le plus.
 - Avec `qwen3-vl:2b-instruct`, l'agent n'a déclenché aucun outil de lui-même sur les questions testées :
   le garde-fou de `agent.py` a forcé une recherche documentaire (`recherche_documentaire (forcée)`).
@@ -158,7 +169,7 @@ technicien est… ») : un filtre ne peut pas la distinguer d'un manuel. Il faut
 - Le même défaut touchait les réponses. Mesure sur 3 questions × 3 tirages (part des suites de 8 mots déjà écrites) :
   13 % en moyenne avant, 0 % avec une consigne de 5 phrases maximum et `repeat_penalty=1.05`. Réponses justes : 9/9
   dans les deux cas ; réponses avec citation : 9/9 avant, 8/9 après.
-- Extraction des tableaux complexes imparfaite (cellules multi-lignes fusionnées, ex. Table 3) ;
+- Extraction de certains tableaux scientifiques encore imparfaite (ex. Table 3 de l'article) ;
   le texte de la page reste indexé en complément.
 - Les figures vectorielles sont détectées par heuristique (densité de tracés) ; une page peut
   produire une figure englobante.
