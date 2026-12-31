@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 from functools import lru_cache
 from pathlib import Path
 
 import requests
 
-from .config import settings
+from .config import ROOT, settings
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +28,15 @@ def text_embedder():
     # les modèles E5 sont entraînés avec ces préfixes
     e5 = {"query_instruction": "query: ", "text_instruction": "passage: "} if "e5" in name.lower() else {}
     return HuggingFaceEmbedding(model_name=name, **e5)
+
+
+@lru_cache(maxsize=1)
+def reranker():
+    """Cross-encoder qui lit la question et le passage ensemble : plus lent mais plus précis que les vecteurs."""
+    from sentence_transformers import CrossEncoder
+
+    path = ROOT / settings.reranker_model  # un chemin relatif désigne un modèle du projet (models/...)
+    return CrossEncoder(str(path) if path.is_dir() else settings.reranker_model, max_length=384)
 
 
 @lru_cache(maxsize=1)
@@ -77,6 +87,19 @@ CAPTION_PROMPT = (
 )
 
 
+def drop_repeats(text: str) -> str:
+    """Retire les éléments déjà cités. Le VLM 2B boucle parfois dans une énumération (« le capteur de pression,
+    le capteur de niveau, le capteur de pression… »), ce qui noie la description dans l'index."""
+    seen, kept = set(), []
+    for part in re.split(r"(?<=[,;.])(?=\s)", text):  # l'espace exigé protège « 01.12.2021 » et « 6,2 »
+        key = re.sub(r"\W+", " ", part.lower()).strip()
+        if key and key in seen:
+            continue
+        seen.add(key)
+        kept.append(part)
+    return re.sub(r"[,;\s]+$", ".", "".join(kept).strip())
+
+
 def caption_image(path: str | Path, context: str = "", unload: bool = False) -> str:
     """Génère une description textuelle d'une image via un VLM Ollama (Qwen2.5-VL / LLaVA).
 
@@ -88,7 +111,8 @@ def caption_image(path: str | Path, context: str = "", unload: bool = False) -> 
     if context:
         prompt += f"\n\nTexte de la page autour de l'image (pour contexte) :\n{context[:1500]}"
     try:
-        return ollama_generate(prompt, model=settings.vlm_model, images=[b64], timeout=600, unload=unload)
+        return drop_repeats(ollama_generate(prompt, model=settings.vlm_model, images=[b64], timeout=600,
+                                            unload=unload))
     except Exception as exc:  # VLM absent ou erreur réseau
         log.warning("Captioning VLM indisponible (%s) — description de repli utilisée.", exc)
         return f"Image extraite du document. Contexte de la page : {context[:600]}"

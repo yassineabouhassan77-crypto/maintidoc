@@ -27,6 +27,10 @@ class Settings:
     clip_model: str = os.getenv("CLIP_MODEL", "clip-ViT-B-32")
     clip_dim: int = int(os.getenv("CLIP_DIM", "512"))
 
+    # Reranker (cross-encoder) : nom Hugging Face ou dossier local ; vide = recherche vectorielle seule
+    reranker_model: str = os.getenv("RERANKER_MODEL", "")
+    rerank_candidates: int = int(os.getenv("RERANK_CANDIDATES", "30"))
+
     # Ollama
     ollama_url: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     llm_model: str = os.getenv("LLM_MODEL", "qwen2.5:7b")

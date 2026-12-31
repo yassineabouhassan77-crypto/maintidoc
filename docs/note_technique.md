@@ -11,6 +11,8 @@ principaux, figures d'architecture et de multi-head attention).
 | Rôle | Modèle | Justification |
 |------|--------|---------------|
 | Embeddings texte | `BAAI/bge-m3` (1024 d) | Open source, multilingue (FR/EN/AR), bien classé sur MTEB, contexte 8k ; questions en français sur un document anglais |
+| Embeddings texte, machine légère | `intfloat/multilingual-e5-small` (384 d) | Multilingue et rapide sur CPU ; utilisé pour les mesures de la section 5 |
+| Reranker | `mmarco-mMiniLMv2-L12-H384-v1`, public ou fine-tuné | Cross-encoder multilingue (Apache 2.0) ; reclasse les 30 premiers passages |
 | Embeddings image | CLIP `clip-ViT-B-32` (512 d) | Espace commun texte/image → recherche texte→image et image→image (photo d'un panneau) |
 | Description d'images | `qwen2.5vl:7b` (Ollama) | VLM à poids ouverts ; la description est indexée avec BGE-M3 pour rendre l'image interrogeable en langage naturel |
 | LLM / agent | `qwen2.5:7b` (Ollama) | Open source, exécution locale, supporte nativement le *tool-calling* requis par l'agent |
@@ -30,7 +32,8 @@ principaux, figures d'architecture et de multi-head attention).
    métadonnées en JSONB (`metadata_`).
 
 **Recherche** (`retrieval.py`) : recherche sémantique, filtre par type (`FilterOperator.IN`),
-CLIP texte→image, CLIP image→image.
+CLIP texte→image, CLIP image→image. Avec un reranker, les 30 premiers passages sont reclassés ; pour les images,
+les candidats viennent des descriptions et de CLIP, puis sont classés d'après leur description.
 
 **Agent** (`agent.py`) : `create_tool_calling_agent` + `AgentExecutor` (6 itérations max).
 Outils : `recherche_documentaire`, `recherche_tableaux`, `recherche_images`, `recherche_par_image`.
@@ -69,11 +72,42 @@ Index : 23 passages, 3 tableaux, 3 images (+ 3 vecteurs CLIP).
 ![Question hors document](screenshots/06_hors_doc.png)
 ![RAG simple](screenshots/07_rag_simple.png)
 
-## 5. Limites
+## 5. Évaluation de la recherche (étape 2)
+
+**Protocole.** 60 questions en français sur 4 manuels de maintenance (3 en français, 1 en anglais), chacune avec ses pages
+attendues. Un résultat compte au niveau de la page. Index : 381 passages, article de démonstration compris.
+
+| Recherche | Candidats | nDCG@5 | MRR@10 | Bonne page dans le top 5 |
+|---|---|---|---|---|
+| `bge-small-en-v1.5` | – | 0,367 | 0,363 | 45 % |
+| `multilingual-e5-small` | – | 0,429 | 0,428 | 55 % |
+| e5 + reranker public | 20 | 0,718 | 0,711 | 83 % |
+| e5 + reranker public | 30 | 0,720 | 0,708 | 82 % |
+| e5 + reranker public | 40 | 0,758 | 0,752 | 82 % |
+| e5 + reranker fine-tuné | 20 | 0,742 | 0,751 | 82 % |
+| **e5 + reranker fine-tuné (réglage retenu)** | **30** | **0,769** | **0,764** | **83 %** |
+| e5 + reranker fine-tuné | 40 | 0,785 | 0,777 | 85 % |
+
+**Fine-tuning.** 358 questions écrites par un LLM local (`qwen3.5:4b`) sur 100 pages, sans aucune page du jeu de test ;
+négatifs difficiles issus de la recherche réelle ; perte listwise ; 303 questions d'entraînement, 55 de validation.
+MRR de validation : 0,820 avant, 0,928 après (époque 2, conservée).
+
+**Lecture des résultats.**
+- Le gain du fine-tuning n'est pas statistiquement prouvé : +0,023 de nDCG@5 à 20 candidats, intervalle à 95 %
+  [-0,023 ; +0,072] (bootstrap apparié). Le modèle est meilleur sur trois manuels et moins bon sur Tramco (0,766 contre 0,813).
+- Le nombre de candidats a été comparé sur les mêmes 60 questions : les scores du réglage retenu sont donc un peu optimistes.
+- 30 candidats est un compromis : 2,8 s par recherche sur CPU (médiane), contre environ 3,2 s pour le seul reclassement de 40.
+- La quantification int8 a été écartée : 27 % plus rapide seulement, et le classement change.
+- Figures : la bonne image est dans le top 3 pour 7 questions sur 8, contre 1 sur 8 avec CLIP seul (petit échantillon).
+
+## 6. Limites
 - Avec `qwen3-vl:2b-instruct`, l'agent n'a déclenché aucun outil de lui-même sur les questions testées :
   le garde-fou de `agent.py` a forcé une recherche documentaire (`recherche_documentaire (forcée)`).
   Le routage vers `recherche_tableaux` / `recherche_images` demande un modèle plus grand (ex. `qwen2.5:7b`).
-- Le VLM 2B produit des descriptions d'images répétitives (même phrase reprise en boucle).
+- Le VLM 2B produit des descriptions d'images répétitives ; les éléments répétés sont retirés avant l'indexation, mais
+  une description peut rester inexacte.
+- La recherche trouve souvent la bonne page, mais le LLM 2B peut mal l'exploiter : réponses vagues ou composants ajoutés
+  à la description d'un schéma. L'évaluation ci-dessus mesure la recherche, pas la justesse des réponses.
 - Le même défaut touchait les réponses. Mesure sur 3 questions × 3 tirages (part des suites de 8 mots déjà écrites) :
   13 % en moyenne avant, 0 % avec une consigne de 5 phrases maximum et `repeat_penalty=1.05`. Réponses justes : 9/9
   dans les deux cas ; réponses avec citation : 9/9 avant, 8/9 après.
@@ -85,6 +119,5 @@ Index : 23 passages, 3 tableaux, 3 images (+ 3 vecteurs CLIP).
   de la page est utilisée (recherche CLIP toujours fonctionnelle).
 - CLIP ViT-B/32 est surtout entraîné en anglais : requêtes image en français moins précises
   (piste : CLIP multilingue `clip-ViT-B-32-multilingual-v1`).
-- Pas de reranker ni d'évaluation chiffrée (prévu à l'étape 2 : nDCG@5, MRR@10).
 - Qwen 7B peut parfois ignorer un outil ou mal formater une citation ; température basse (0.1).
 - Pas de contrôle d'accès par document (prévu étapes 3–4).

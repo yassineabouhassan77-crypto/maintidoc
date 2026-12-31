@@ -72,6 +72,35 @@ Vérifier la base :
 docker exec -it maintidoc-pg psql -U maintidoc -c "SELECT metadata_->>'type' t, count(*) FROM data_text_chunks GROUP BY t;"
 ```
 
+## Étape 2 : recherche multilingue, reranker et évaluation
+
+La recherche vectorielle propose 30 passages, puis un reranker (cross-encoder) lit la question avec chacun d'eux et
+garde les 5 meilleurs. Il classe aussi les figures, d'après leur description. Réglages dans `.env` :
+`RERANKER_MODEL` (vide = désactivé) et `RERANK_CANDIDATES`.
+
+Mesures sur 60 questions en français (`data/eval/questions.jsonl`), au niveau de la page :
+
+| Recherche | nDCG@5 | MRR@10 | Bonne page dans le top 5 |
+|---|---|---|---|
+| `bge-small-en-v1.5` seul | 0,367 | 0,363 | 45 % |
+| `multilingual-e5-small` seul | 0,429 | 0,428 | 55 % |
+| e5 + reranker public, 30 candidats | 0,720 | 0,708 | 82 % |
+| **e5 + reranker fine-tuné, 30 candidats** | **0,769** | **0,764** | **83 %** |
+
+Le gain du reranker est net ; celui du fine-tuning n'est pas statistiquement prouvé avec 60 questions
+(détails et limites dans la [note technique](docs/note_technique.md)).
+
+```bash
+python scripts/evaluate.py --candidates 30 --reranker cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+
+# Facultatif : fine-tuner le reranker (GPU conseillé), puis RERANKER_MODEL=models/reranker-maintidoc
+python scripts/build_rerank_data.py --llm qwen3.5:4b
+python scripts/train_reranker.py
+python scripts/evaluate.py --candidates 30 --reranker models/reranker-maintidoc
+```
+
+Les manuels constructeurs, les questions d'entraînement et le modèle fine-tuné ne sont pas versionnés.
+
 ## Étape 3 : serveur MCP et orchestration LangGraph
 
 ```
@@ -153,10 +182,10 @@ maintidoc/
 ├── app.py                 # Interface Streamlit
 ├── maintidoc/
 │   ├── config.py          # Paramètres (.env)
-│   ├── models.py          # BGE-M3, CLIP, Ollama (LLM + VLM captioning)
+│   ├── models.py          # Embeddings, reranker, CLIP, Ollama (LLM + VLM captioning)
 │   ├── store.py           # PGVectorStore (texte / images)
 │   ├── ingestion.py       # Extraction texte/tableaux/images + indexation
-│   ├── retrieval.py       # Recherche texte, filtrée, texte→image, image→image
+│   ├── retrieval.py       # Recherche texte, filtrée, texte→image, image→image, reclassement
 │   ├── rag.py             # RAG simple
 │   ├── agent.py           # Agent LangChain + outils
 │   ├── maintenance.py     # Équipements, interventions, tickets (PostgreSQL)
@@ -164,10 +193,12 @@ maintidoc/
 │   ├── mcp_server.py      # Serveur MCP (4 outils)
 │   └── graph.py           # Graphe LangGraph + validation humaine
 ├── scripts/ingest.py, ask.py, seed_maintenance.py, approve_ticket.py, assistant.py
+├── scripts/evaluate.py, build_rerank_data.py, train_reranker.py   # Étape 2
+├── data/eval/questions.jsonl   # 60 questions de test avec pages attendues
 ├── docker-compose.yml     # pgvector/pgvector:pg16 (+ Ollama optionnel)
 └── docs/note_technique.md # Modèles, outils, limites, exemples Q/R
 ```
 
 ## Suite (étapes 2 et 4)
-Reranker fine-tuné (nDCG@5, MRR@10), sorties Pydantic ·
+Sorties structurées Pydantic (fin de l'étape 2) ·
 FastAPI + bot Telegram/Discord, Docker Compose complet, tests de sécurité.

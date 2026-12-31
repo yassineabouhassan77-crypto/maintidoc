@@ -52,7 +52,8 @@ def load_chunks() -> list[tuple[Page, str]]:
 def index_search(questions: list[str], k: int):
     from maintidoc.retrieval import search_text
 
-    return [[((h.source, h.page), h.text) for h in search_text(q, k=k)] for q in questions]
+    return [[((h.source, h.page), h.text) for h in search_text(q, k=k, use_reranker=False)]
+            for q in questions]
 
 
 def memory_search(questions: list[str], k: int, model_name: str):
