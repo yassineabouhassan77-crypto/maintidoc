@@ -3,6 +3,7 @@
 Les lectures passent par une transaction en lecture seule ; create_ticket est la seule écriture."""
 from __future__ import annotations
 
+import re
 from contextlib import closing
 from typing import Any
 
@@ -64,12 +65,16 @@ def clean_ticket(equipment_id: str, title: str, description: str) -> tuple[str, 
     """Contenu normalisé : c'est lui qui est montré à l'humain, haché, puis enregistré."""
     if msg := unknown_equipment(equipment_id):
         raise ValueError(msg)
-    title, description = title.strip(), description.strip()
+    eq, title, description = normalize_id(equipment_id), title.strip(), description.strip()
+    # « CMP-03 : fuite » -> « Fuite » : l'équipement est déjà affiché à côté du titre
+    short = re.sub(rf"^(?:{re.escape(eq)}\s*[:,–—-]\s*)+", "", title, flags=re.IGNORECASE)
+    if short and short != title:
+        title = short[0].upper() + short[1:]
     if not 0 < len(title) <= MAX_TITLE:
         raise ValueError(f"Titre obligatoire, {MAX_TITLE} caractères maximum.")
     if not 0 < len(description) <= MAX_DESCRIPTION:
         raise ValueError(f"Description obligatoire, {MAX_DESCRIPTION} caractères maximum.")
-    return normalize_id(equipment_id), title, description
+    return eq, title, description
 
 
 def check_can_create(user: str) -> None:
