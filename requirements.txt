@@ -24,6 +24,7 @@ langchain-ollama>=0.2
 streamlit>=1.38
 python-dotenv>=1.0
 requests>=2.31
+pydantic>=2
 
 # Étape 3 : serveur MCP + orchestration LangGraph
 mcp<2

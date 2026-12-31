@@ -76,11 +76,21 @@ def render_sources(sources):
             st.divider()
 
 
+def render_quotes(points):
+    if points:
+        from maintidoc.answers import quotes
+
+        with st.expander("🔎 Extraits qui justifient la réponse", expanded=True):
+            for line in quotes(points):
+                st.text(line)  # st.text : le contenu des manuels est affiché tel quel
+
+
 for m in st.session_state["history"]:
     with st.chat_message(m["role"]):
         st.markdown(m["content"])
         if m.get("steps"):
             st.caption("🛠️ Outils : " + " → ".join(f"`{s['tool']}`" for s in m["steps"]))
+        render_quotes(m.get("points"))
         render_sources(m.get("sources"))
 
 
@@ -168,9 +178,11 @@ if question:
         st.markdown(res["answer"])
         if res["steps"]:
             st.caption("🛠️ Outils : " + " → ".join(f"`{s['tool']}`" for s in res["steps"]))
+        render_quotes(res.get("points"))
         render_sources(res["sources"])
 
     st.session_state["history"] += [
         {"role": "user", "content": question},
-        {"role": "assistant", "content": res["answer"], "steps": res["steps"], "sources": res["sources"]},
+        {"role": "assistant", "content": res["answer"], "steps": res["steps"], "sources": res["sources"],
+         "points": res.get("points")},
     ]

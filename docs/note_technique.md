@@ -100,14 +100,41 @@ MRR de validation : 0,820 avant, 0,928 après (époque 2, conservée).
 - La quantification int8 a été écartée : 27 % plus rapide seulement, et le classement change.
 - Figures : la bonne image est dans le top 3 pour 7 questions sur 8, contre 1 sur 8 avec CLIP seul (petit échantillon).
 
-## 6. Limites
+## 6. Réponses structurées et vérifiables (étape 2)
+
+Schéma Pydantic (`answers.py`) : 0 à 4 points, chacun avec un numéro de source, un extrait recopié et une phrase de réponse.
+Le schéma JSON est imposé à Ollama et le numéro de source est limité aux sources fournies. Le document et la page viennent
+de l'index, jamais du LLM. L'extrait est recherché dans la source (casse, accents et ponctuation ignorés) ; s'il est
+introuvable, le point est affiché avec un avertissement. Si le JSON est inutilisable, l'application revient au texte libre.
+
+**Mesure** sur les 60 questions, avec les mêmes passages retrouvés (mode RAG simple) :
+
+| | Correctes | « Information absente » | Fausses | Temps médian de génération |
+|---|---|---|---|---|
+| Avant : `qwen3-vl:2b-instruct`, texte libre, passages coupés à 1200 caractères | 39 | 0 | 21 | 4,4 s |
+| Après : `qwen3.5:4b`, structuré, passages entiers | 42 | 8 | 10 | 5,4 s |
+
+- Le gain principal est la baisse des réponses fausses (21 → 10), pas le nombre de réponses justes.
+- Sur les 8 « information absente », 6 fois la bonne page n'avait pas été retrouvée ; 2 fois elle était fournie et a été manquée.
+- 98 extraits sur 104 ont été retrouvés mot pour mot dans leur source.
+- Réponses comparées à la référence par une seule lecture, faite par l'assistant IA de développement, sans aveugle :
+  à confirmer par un technicien.
+- Trois changements en même temps (modèle, format, longueur des passages) : leur part respective n'est pas mesurée sur
+  60 questions. Le format seul ne suffit pas : avec le modèle 2B, le JSON était inutilisable 6 fois sur 15.
+- Routage du graphe LangGraph avec `qwen3.5:4b` : 24/24, contre 20/24 avec le modèle 2B.
+
+## 7. Limites
+- Un extrait exact ne garantit pas une bonne interprétation. Exemples d'erreurs : 100 psig au lieu de 400 psig (mauvaise ligne
+  du tableau) ; stockage dehors autorisé d'après un autre manuel, alors que Robotunits l'interdit. Toujours vérifier la
+  source avant une intervention.
+- Tableaux à en-têtes fusionnés mal lus : le score EN-FR du Transformer (big) est donné à 28,4 au lieu de 41,0.
+- Photo jointe : le LLM ne la voit pas, il décrit la figure des manuels qui lui ressemble le plus.
 - Avec `qwen3-vl:2b-instruct`, l'agent n'a déclenché aucun outil de lui-même sur les questions testées :
   le garde-fou de `agent.py` a forcé une recherche documentaire (`recherche_documentaire (forcée)`).
-  Le routage vers `recherche_tableaux` / `recherche_images` demande un modèle plus grand (ex. `qwen2.5:7b`).
+  Le routage vers `recherche_tableaux` / `recherche_images` demande un modèle plus grand : `qwen3.5:4b` choisit
+  bien ses outils sur les questions testées.
 - Le VLM 2B produit des descriptions d'images répétitives ; les éléments répétés sont retirés avant l'indexation, mais
   une description peut rester inexacte.
-- La recherche trouve souvent la bonne page, mais le LLM 2B peut mal l'exploiter : réponses vagues ou composants ajoutés
-  à la description d'un schéma. L'évaluation ci-dessus mesure la recherche, pas la justesse des réponses.
 - Le même défaut touchait les réponses. Mesure sur 3 questions × 3 tirages (part des suites de 8 mots déjà écrites) :
   13 % en moyenne avant, 0 % avec une consigne de 5 phrases maximum et `repeat_penalty=1.05`. Réponses justes : 9/9
   dans les deux cas ; réponses avec citation : 9/9 avant, 8/9 après.

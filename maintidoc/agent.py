@@ -11,6 +11,7 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import tool
 from langchain_ollama import ChatOllama
 
+from .answers import NOT_FOUND
 from .config import settings
 from .models import GEN_OPTIONS
 from .retrieval import Hit, format_context, search_by_image, search_images, search_text
@@ -47,9 +48,9 @@ def recherche_images(query: str) -> str:
 
 @tool
 def recherche_par_image(image_path: str) -> str:
-    """Trouve les figures du document les plus proches visuellement d'une image fournie par
+    """Trouve la figure du document la plus proche visuellement d'une image fournie par
     l'utilisateur (chemin local du fichier). À utiliser quand l'utilisateur envoie une photo."""
-    return _collect(search_by_image(image_path, k=3))
+    return _collect(search_by_image(image_path, k=1))
 
 
 TOOLS = [recherche_documentaire, recherche_tableaux, recherche_images, recherche_par_image]
@@ -67,7 +68,8 @@ Tu ne pilotes aucun équipement et ne remplaces pas un technicien habilité."""
 
 
 def build_agent(verbose: bool = False) -> AgentExecutor:
-    llm = ChatOllama(model=settings.llm_model, base_url=settings.ollama_url, temperature=0.1, **GEN_OPTIONS)
+    llm = ChatOllama(model=settings.llm_model, base_url=settings.ollama_url, temperature=0.1,
+                     reasoning=False, **GEN_OPTIONS)
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM),
         MessagesPlaceholder("chat_history"),
@@ -99,9 +101,9 @@ def run(agent: AgentExecutor, question: str, history: list[dict] | None = None,
 
     # Garde-fou : un petit modèle peut répondre de mémoire sans appeler d'outil (citations
     # inventées). Dans ce cas on force une recherche documentaire et une réponse fondée.
-    if not steps:
-        from .rag import answer
+    from .rag import answer, respond
 
+    if not steps:
         res = answer(question, image_path=image_path)
         res["steps"] = [{"tool": "recherche_documentaire (forcée)", "input": question}]
         if image_path:
@@ -114,4 +116,17 @@ def run(agent: AgentExecutor, question: str, history: list[dict] | None = None,
         if key not in seen:
             seen.add(key)
             sources.append(h)
-    return {"answer": out["output"], "steps": steps, "sources": sources}
+    # L'agent choisit les recherches ; la réponse finale passe par le format vérifié. 8 sources tiennent dans num_ctx.
+    detailed = question
+    if history:  # « Et en EN-FR ? » : la requête écrite par l'agent dit de quoi il s'agit
+        queries = dict.fromkeys(str(a.tool_input.get("query", "")) if isinstance(a.tool_input, dict) else a.tool_input
+                                for a, _ in out["intermediate_steps"])
+        detailed += f" (sujet précis : {' ; '.join(q for q in queries if q)})"
+    note = ("\n\nL'utilisateur a joint une photo que tu ne vois pas. La figure trouvée est celle qui lui ressemble le plus : "
+            "dis ce qu'elle représente, avec « probablement »." if image_path else "")
+    res = respond(detailed, sources[:8], note)
+    if res["answer"] == NOT_FOUND and not image_path:
+        # la requête de l'agent peut être hors sujet (ex. mêlée au sujet précédent) : on cherche la question telle quelle
+        res = answer(question)
+        steps.append({"tool": "recherche_documentaire (forcée)", "input": question})
+    return {**res, "steps": steps}

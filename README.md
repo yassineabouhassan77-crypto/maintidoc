@@ -47,11 +47,11 @@ pip install -r requirements.txt
 cp .env.example .env
 
 docker compose up -d                 # PostgreSQL 16 + pgvector
-ollama pull qwen2.5:7b               # LLM (supporte le tool-calling)
+ollama pull qwen3.5:4b               # LLM (tool-calling et réponses structurées, tient dans 4 Go de VRAM)
 ollama pull qwen2.5vl:7b             # VLM pour décrire les images (optionnel : sinon description de repli)
 ```
 
-> Machine modeste : `LLM_MODEL=qwen2.5:3b`, `VLM_MODEL=llava:7b` ou `--no-caption`,
+> Machine modeste : `VLM_MODEL=llava:7b` ou `--no-caption`,
 > `TEXT_EMBED_MODEL=BAAI/bge-small-en-v1.5` + `TEXT_EMBED_DIM=384` dans `.env`.
 
 ## Utilisation
@@ -98,6 +98,15 @@ python scripts/build_rerank_data.py --llm qwen3.5:4b
 python scripts/train_reranker.py
 python scripts/evaluate.py --candidates 30 --reranker models/reranker-maintidoc
 ```
+
+**Réponses structurées (Pydantic).** Le LLM ne rédige pas les citations : il donne le numéro d'une source et l'extrait
+exact qui justifie chaque point. Le code ajoute le document et la page, puis vérifie que l'extrait figure bien dans la
+source ; sinon, le point est marqué « à vérifier ». Si rien ne répond, l'application le dit. Sur les 60 questions :
+
+| | Correctes | « Information absente » | Fausses |
+|---|---|---|---|
+| Avant : `qwen3-vl:2b-instruct`, texte libre | 39 | 0 | 21 |
+| Après : `qwen3.5:4b`, réponse structurée | 42 | 8 | 10 |
 
 Les manuels constructeurs, les questions d'entraînement et le modèle fine-tuné ne sont pas versionnés.
 
@@ -186,6 +195,7 @@ maintidoc/
 │   ├── store.py           # PGVectorStore (texte / images)
 │   ├── ingestion.py       # Extraction texte/tableaux/images + indexation
 │   ├── retrieval.py       # Recherche texte, filtrée, texte→image, image→image, reclassement
+│   ├── answers.py         # Réponses structurées Pydantic, extraits vérifiés
 │   ├── rag.py             # RAG simple
 │   ├── agent.py           # Agent LangChain + outils
 │   ├── maintenance.py     # Équipements, interventions, tickets (PostgreSQL)
@@ -199,6 +209,5 @@ maintidoc/
 └── docs/note_technique.md # Modèles, outils, limites, exemples Q/R
 ```
 
-## Suite (étapes 2 et 4)
-Sorties structurées Pydantic (fin de l'étape 2) ·
+## Suite (étape 4)
 FastAPI + bot Telegram/Discord, Docker Compose complet, tests de sécurité.

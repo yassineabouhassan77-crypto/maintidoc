@@ -10,7 +10,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from maintidoc import maintenance, models
+from maintidoc import answers, maintenance, models
 from maintidoc.agent import build_agent, run
 from maintidoc.config import settings
 
@@ -35,14 +35,16 @@ def rag_multimodal(question: str, image_path: str = "") -> str:
         image_path: chemin local d'une photo jointe (vide si aucune)
 
     Returns:
-        réponse sourcée [document, p.N] + liste des sources
+        réponse sourcée [document, p.N] + extraits des sources qui la justifient
     """
     if image_path and not Path(image_path).is_file():
         raise ValueError(f"Image introuvable : {image_path}")
     res = run(_agent, question, image_path=image_path or None)
-    # plusieurs passages peuvent venir de la même page : une seule ligne par source
-    refs = dict.fromkeys(f"- {h.source}, p.{h.page} ({h.type})" for h in res["sources"])
-    return f"{res['answer']}\n\nSources :\n" + ("\n".join(refs) or "- aucune")
+    if res["answer"] == answers.NOT_FOUND:
+        return res["answer"]
+    # réponse libre (repli) : pas d'extraits, on liste les passages consultés, une ligne par page
+    refs = answers.quotes(res["points"]) or dict.fromkeys(f"{h.source}, p.{h.page} ({h.type})" for h in res["sources"])
+    return f"{res['answer']}\n\nSources :\n" + ("\n".join(f"- {r}" for r in refs) or "- aucune")
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

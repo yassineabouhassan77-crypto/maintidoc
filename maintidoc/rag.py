@@ -1,7 +1,7 @@
 """Pipeline RAG simple (non agentique) : récupération → prompt → Qwen (Ollama)."""
 from __future__ import annotations
 
-from . import models
+from . import answers, models
 from .retrieval import Hit, format_context, search_by_image, search_images, search_text
 
 SYSTEM_PROMPT = """Tu es MaintiDoc, un assistant documentaire pour techniciens de maintenance.
@@ -23,6 +23,14 @@ def answer(question: str, k: int = 5, image_path: str | None = None) -> dict:
         if not h.image_path or h.image_path not in {x.image_path for x in hits}:
             hits.append(h)
 
+    return respond(question, hits, note)
+
+
+def respond(question: str, hits: list[Hit], note: str = "") -> dict:
+    """Réponse structurée ; repli sur du texte libre si le modèle n'arrive pas à suivre le format."""
+    points = answers.generate(question, hits, note)
+    if points is not None:
+        return {"answer": answers.render(points), "points": points, "sources": hits}
     prompt = f"CONTEXTE :\n{format_context(hits)}{note}\n\nQUESTION : {question}\n\nRÉPONSE (avec citations) :"
     text = models.ollama_generate(prompt, system=SYSTEM_PROMPT)
-    return {"answer": text, "sources": hits}
+    return {"answer": text, "points": [], "sources": hits}

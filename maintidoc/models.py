@@ -16,7 +16,9 @@ log = logging.getLogger(__name__)
 # Un petit modèle peut répéter les mêmes phrases en boucle : pénalité calculée sur les 256 derniers
 # tokens (64 par défaut, trop court pour une phrase entière) et longueur de réponse bornée.
 # Rester à 1.05 : à 1.15, les réponses de qwen3-vl:2b s'allongeaient et bouclaient encore.
-GEN_OPTIONS = {"repeat_penalty": 1.05, "repeat_last_n": 256, "num_predict": 700}
+# num_ctx : même valeur pour tous les appels, sinon Ollama recharge le modèle à chaque changement.
+NUM_CTX = 8192
+GEN_OPTIONS = {"repeat_penalty": 1.05, "repeat_last_n": 256, "num_predict": 700, "num_ctx": NUM_CTX}
 
 
 @lru_cache(maxsize=1)
@@ -60,16 +62,19 @@ def clip_embed_text(text: str) -> list[float]:
 
 def ollama_generate(prompt: str, model: str | None = None, images: list[str] | None = None,
                     system: str | None = None, temperature: float = 0.1, timeout: int = 300,
-                    unload: bool = False) -> str:
-    """Appel brut à l'API Ollama /api/generate (utilisé pour le RAG simple et le captioning)."""
+                    unload: bool = False, schema: dict | None = None) -> str:
+    """Appel brut à l'API Ollama /api/generate ; `schema` (JSON Schema) contraint la forme de la réponse."""
     payload = {
         "model": model or settings.llm_model,
         "prompt": prompt,
         "stream": False,
+        "think": False,
         "options": {"temperature": temperature, **GEN_OPTIONS},
     }
     if system:
         payload["system"] = system
+    if schema:
+        payload["format"] = schema
     if unload:  # Ollama libère le modèle juste après cette réponse
         payload["keep_alive"] = 0
     if images:

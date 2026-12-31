@@ -82,6 +82,6 @@ def search_by_image(image_path: str, k: int = 3) -> list[Hit]:
     return _to_hits(res)
 
 
-def format_context(hits: list[Hit], max_chars: int = 1200) -> str:
+def format_context(hits: list[Hit], max_chars: int = 1800) -> str:
     return "\n\n".join(f"Source {i} {h.ref()} (score={h.score:.2f}):\n{h.text[:max_chars]}"
                        for i, h in enumerate(hits, 1))
