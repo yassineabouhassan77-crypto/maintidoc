@@ -23,7 +23,10 @@ def text_embedder():
     """Embeddings texte open source (BGE-M3 par défaut) via LlamaIndex."""
     from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 
-    return HuggingFaceEmbedding(model_name=settings.text_embed_model)
+    name = settings.text_embed_model
+    # les modèles E5 sont entraînés avec ces préfixes
+    e5 = {"query_instruction": "query: ", "text_instruction": "passage: "} if "e5" in name.lower() else {}
+    return HuggingFaceEmbedding(model_name=name, **e5)
 
 
 @lru_cache(maxsize=1)
@@ -46,7 +49,8 @@ def clip_embed_text(text: str) -> list[float]:
 
 
 def ollama_generate(prompt: str, model: str | None = None, images: list[str] | None = None,
-                    system: str | None = None, temperature: float = 0.1, timeout: int = 300) -> str:
+                    system: str | None = None, temperature: float = 0.1, timeout: int = 300,
+                    unload: bool = False) -> str:
     """Appel brut à l'API Ollama /api/generate (utilisé pour le RAG simple et le captioning)."""
     payload = {
         "model": model or settings.llm_model,
@@ -56,6 +60,8 @@ def ollama_generate(prompt: str, model: str | None = None, images: list[str] | N
     }
     if system:
         payload["system"] = system
+    if unload:  # Ollama libère le modèle juste après cette réponse
+        payload["keep_alive"] = 0
     if images:
         payload["images"] = images
     r = requests.post(f"{settings.ollama_url}/api/generate", json=payload, timeout=timeout)
@@ -71,7 +77,7 @@ CAPTION_PROMPT = (
 )
 
 
-def caption_image(path: str | Path, context: str = "") -> str:
+def caption_image(path: str | Path, context: str = "", unload: bool = False) -> str:
     """Génère une description textuelle d'une image via un VLM Ollama (Qwen2.5-VL / LLaVA).
 
     Repli : si aucun VLM n'est disponible, on renvoie une description minimale basée sur le
@@ -82,7 +88,7 @@ def caption_image(path: str | Path, context: str = "") -> str:
     if context:
         prompt += f"\n\nTexte de la page autour de l'image (pour contexte) :\n{context[:1500]}"
     try:
-        return ollama_generate(prompt, model=settings.vlm_model, images=[b64], timeout=600)
+        return ollama_generate(prompt, model=settings.vlm_model, images=[b64], timeout=600, unload=unload)
     except Exception as exc:  # VLM absent ou erreur réseau
         log.warning("Captioning VLM indisponible (%s) — description de repli utilisée.", exc)
         return f"Image extraite du document. Contexte de la page : {context[:600]}"

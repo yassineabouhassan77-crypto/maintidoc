@@ -8,5 +8,8 @@ data/images/*
 # manuels constructeurs : protégés par le droit d'auteur, à garder en local
 data/pdfs/*
 !data/pdfs/attention_is_all_you_need.pdf
+# contient des passages entiers des manuels
+data/eval/rerank_train*.jsonl
+/models/
 .streamlit/secrets.toml
 .DS_Store

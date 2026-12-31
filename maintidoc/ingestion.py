@@ -14,14 +14,14 @@ from pathlib import Path
 from typing import Callable
 
 import pymupdf as fitz  # PyMuPDF
-from llama_index.core import Document, StorageContext, VectorStoreIndex
+from llama_index.core import Document
 from llama_index.core.node_parser import SentenceSplitter
-from llama_index.core.schema import TextNode
+from llama_index.core.schema import MetadataMode, TextNode
 from llama_index.readers.file import PyMuPDFReader
 
 from . import models
 from .config import settings
-from .store import image_store, text_store
+from .store import delete_source, image_store, text_store
 
 log = logging.getLogger(__name__)
 Progress = Callable[[str, float], None]
@@ -32,11 +32,21 @@ def _noop(msg: str, frac: float) -> None:
 
 
 # ---------------------------------------------------------------- extraction
+_LEADER_RE = re.compile(r"(?:\.\s?){6,}")
+
+
+def _is_toc(text: str) -> bool:
+    """Sommaire (lignes « Titre ........ 12 ») : contient tous les mots-clés mais aucune réponse."""
+    return sum(bool(_LEADER_RE.search(line)) for line in text.splitlines()) >= 5
+
+
 def extract_text_documents(pdf: Path) -> list[Document]:
     """Texte page par page via le lecteur LlamaIndex (métadonnées : source, page)."""
     docs = PyMuPDFReader().load_data(file_path=str(pdf))
     out = []
     for d in docs:
+        if _is_toc(d.text):
+            continue
         page = int(d.metadata.get("source", 0)) if str(d.metadata.get("source", "")).isdigit() else None
         out.append(Document(text=d.text, metadata={
             "source": pdf.name, "page": page, "type": "text"}))
@@ -44,6 +54,27 @@ def extract_text_documents(pdf: Path) -> list[Document]:
 
 
 _CAPTION_RE = re.compile(r"^\s*(Table|Tableau)\s+\d+\s*[:.].*", re.IGNORECASE | re.MULTILINE)
+
+
+def _split_table(md: str, max_chars: int = 1100) -> list[str]:
+    """Découpe un long tableau par lignes, en répétant l'en-tête. Sinon la fin dépasse la limite du modèle
+    d'embeddings et devient introuvable (ex. dernières pannes d'un tableau de dépannage)."""
+    lines = md.strip().splitlines()
+    header, rows = "\n".join(lines[:2]), lines[2:]
+    parts, current, first_cell = [], [], ""
+    for row in rows:
+        cells = row.split("|")
+        if current and len(header) + sum(map(len, current)) + len(row) > max_chars:
+            parts.append(current)
+            current = []
+            if len(cells) > 2 and not cells[1].strip():  # cellule fusionnée : on rappelle sa valeur
+                cells[1] = first_cell
+                row = "|".join(cells)
+        if len(cells) > 2 and cells[1].strip():
+            first_cell = cells[1]
+        current.append(row)
+    parts.append(current)
+    return ["\n".join([header, *p]) for p in parts]
 
 
 def extract_tables(pdf: Path) -> list[Document]:
@@ -57,13 +88,30 @@ def extract_tables(pdf: Path) -> list[Document]:
             if t.row_count < 2 or t.col_count < 2:
                 continue
             md = t.to_markdown().replace("<br>", " / ").replace("_", "")
+            if _LEADER_RE.search(md):  # sommaire
+                continue
             cap = captions[tno - 1] if captions and tno <= len(captions) else f"Tableau {tno}"
-            out.append(Document(
-                text=f"{cap} (page {pno})\n{md}",
-                metadata={"source": pdf.name, "page": pno, "type": "table", "table_index": tno},
-            ))
+            for part in _split_table(md):
+                out.append(Document(
+                    text=f"{cap} (page {pno})\n{part}",
+                    metadata={"source": pdf.name, "page": pno, "type": "table", "table_index": tno},
+                ))
     doc.close()
     return out
+
+
+def _sliced_figures(page: fitz.Page) -> list[tuple[fitz.Rect, set[int]]]:
+    """Figures numérisées stockées en bandes horizontales empilées : renvoie (zone entière, xrefs des bandes)."""
+    groups: list[tuple[fitz.Rect, set[int]]] = []
+    for info in sorted(page.get_image_info(xrefs=True), key=lambda i: (round(i["bbox"][0]), i["bbox"][1])):
+        r = fitz.Rect(info["bbox"])
+        if groups:
+            g, xrefs = groups[-1]
+            if abs(g.x0 - r.x0) < 3 and abs(g.x1 - r.x1) < 3 and abs(r.y0 - g.y1) < 2:
+                groups[-1] = (g | r, xrefs | {info["xref"]})
+                continue
+        groups.append((r, {info["xref"]}))
+    return [(g, x) for g, x in groups if len(x) >= 3]
 
 
 def extract_images(pdf: Path) -> list[dict]:
@@ -76,12 +124,26 @@ def extract_images(pdf: Path) -> list[dict]:
     for pno, page in enumerate(doc, start=1):
         page_text = page.get_text()
         # 1) images bitmap
+        sliced = _sliced_figures(page)
+        for n, (rect, _) in enumerate(sliced, start=1):
+            path = out_dir / f"p{pno}_scan{n}.png"
+            page.get_pixmap(clip=rect, dpi=150).save(str(path))
+            images.append({"path": str(path), "page": pno, "context": page_text})
+        slices = {x for _, xrefs in sliced for x in xrefs}
+        # moins de 50 pt (1,8 cm) sur la page : pictogrammes et étiquettes « WARNING », pas des figures
+        small = {i["xref"] for i in page.get_image_info(xrefs=True)
+                 if min(i["bbox"][2] - i["bbox"][0], i["bbox"][3] - i["bbox"][1]) < 50}
         for img in page.get_images(full=True):
             xref = img[0]
+            if xref in slices or xref in small:
+                continue
             pix = fitz.Pixmap(doc, xref)
             if pix.width < settings.min_image_px or pix.height < settings.min_image_px:
                 continue
-            if pix.n - pix.alpha >= 4:
+            space = pix.colorspace.name if pix.colorspace else ""
+            if not space or space.startswith(("DeviceN(1,", "Separation")):  # masque ou plaque d'impression
+                continue
+            if space not in ("DeviceRGB", "DeviceGray"):  # CMJN… : non enregistrable en PNG
                 pix = fitz.Pixmap(fitz.csRGB, pix)
             digest = hashlib.md5(pix.samples).hexdigest()
             if digest in seen:
@@ -124,7 +186,8 @@ def ingest_pdf(pdf_path: str | Path, caption: bool = True, progress: Progress = 
     image_nodes, caption_docs = [], []
     for i, im in enumerate(imgs):
         progress(f"Image {i + 1}/{len(imgs)} : CLIP + description…", 0.3 + 0.4 * i / max(len(imgs), 1))
-        desc = models.caption_image(im["path"], im["context"]) if caption else \
+        # la mémoire d'Ollama grossit à chaque image (11 Go après 35 images) : on le vide toutes les 10
+        desc = models.caption_image(im["path"], im["context"], unload=i % 10 == 9) if caption else \
             f"Image page {im['page']}. Contexte : {im['context'][:500]}"
         meta = {"source": pdf.name, "page": im["page"], "type": "image", "image_path": im["path"]}
         image_nodes.append(TextNode(text=desc, metadata=meta, embedding=models.clip_embed_image(im["path"])))
@@ -138,8 +201,11 @@ def ingest_pdf(pdf_path: str | Path, caption: bool = True, progress: Progress = 
     for n in nodes:  # métadonnées non incluses dans le vecteur, mais conservées
         n.excluded_embed_metadata_keys = ["image_path", "table_index"]
 
-    ctx = StorageContext.from_defaults(vector_store=text_store())
-    VectorStoreIndex(nodes, storage_context=ctx, embed_model=embed, show_progress=True)
+    vectors = embed.get_text_embedding_batch([n.get_content(MetadataMode.EMBED) for n in nodes], show_progress=True)
+    for n, v in zip(nodes, vectors):
+        n.embedding = v
+    delete_source(pdf.name)  # seulement une fois les nouveaux vecteurs prêts
+    text_store().add(nodes)
 
     progress("Écriture PGVector (images CLIP)…", 0.92)
     if image_nodes:

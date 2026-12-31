@@ -33,6 +33,20 @@ def image_store() -> PGVectorStore:
     return _store(settings.image_table, settings.clip_dim)
 
 
+def delete_source(source: str) -> None:
+    """Retire un document des deux tables (réindexer un PDF ne doit pas créer de doublons)."""
+    import psycopg2
+
+    conn = psycopg2.connect(host=settings.pg_host, port=settings.pg_port, user=settings.pg_user,
+                            password=settings.pg_password, dbname=settings.pg_database)
+    with conn, conn.cursor() as cur:
+        for t in (settings.text_table, settings.image_table):
+            cur.execute("SELECT to_regclass(%s)", (f'"data_{t}"',))
+            if cur.fetchone()[0]:
+                cur.execute(f"""DELETE FROM "data_{t}" WHERE metadata_->>'source' = %s""", (source,))
+    conn.close()
+
+
 def reset_tables() -> None:
     """Vide les deux tables (utile pour réindexer un nouveau PDF)."""
     import psycopg2
