@@ -5,6 +5,7 @@ python scripts/assistant.py "Ouvre un ticket pour CMP-03 : fuite d'huile" --user
 """
 import argparse
 import asyncio
+import getpass
 import sys
 import uuid
 from pathlib import Path
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from langgraph.types import Command  # noqa: E402
 
+from maintidoc import auth  # noqa: E402
 from maintidoc.graph import MCP_URL, build_graph, load_tools  # noqa: E402
 
 
@@ -31,6 +33,10 @@ async def main(question: str, user: str, image: str) -> None:
               f"Titre       : {t['title']}\nDescription : {t['description']}\n")
         if not user:
             sys.exit("Ajouter --user \"Nom\" pour pouvoir approuver un ticket.")
+        try:
+            auth.check_password(user, getpass.getpass(f"Mot de passe de {user} : "))
+        except auth.AuthError as e:
+            sys.exit(f"Refusé : {e}")
         ok = input(f"{user}, taper OUI pour approuver ce contenu exact : ").strip() == "OUI"
         state = await graph.ainvoke(Command(resume={"approved": ok, "user": user}), config)
 

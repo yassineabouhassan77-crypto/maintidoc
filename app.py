@@ -51,10 +51,29 @@ with st.sidebar:
         c3.metric("Images", s["images"])
 
     st.header("2. Mode")
+    account = None
     mode = st.radio("Pipeline", ["Agent LangChain (outils)", "RAG simple", GRAPH_MODE], index=0)
     if mode == GRAPH_MODE:
         st.caption("Nécessite le serveur MCP : `python -m maintidoc.mcp_server`")
-        user = st.text_input("Ton nom (pour approuver un ticket)", placeholder="S. Moreau")
+        from maintidoc import auth
+
+        # relu à chaque action : une session expirée ou fermée ne permet plus rien
+        account = auth.session_user(st.session_state.get("token", ""))
+        if account:
+            st.write(f"Connecté : **{account['nom']}** ({account['role']})")
+            if st.button("Se déconnecter", use_container_width=True):
+                auth.logout(st.session_state.pop("token"))
+                st.rerun()
+        else:
+            with st.form("connexion", clear_on_submit=True):
+                name = st.text_input("Nom", placeholder="S. Moreau")
+                password = st.text_input("Mot de passe", type="password")
+                if st.form_submit_button("Se connecter", use_container_width=True):
+                    try:
+                        st.session_state["token"] = auth.login(name.strip(), password)["token"]
+                        st.rerun()
+                    except auth.AuthError as e:
+                        st.error(str(e))
     photo = st.file_uploader("Joindre une photo (optionnel)", type=["png", "jpg", "jpeg"])
     if st.button("🗑️ Effacer la conversation", use_container_width=True):
         st.session_state["history"] = []
@@ -113,9 +132,9 @@ if pending := st.session_state.get("pending"):
                 f"Description : {ticket['description']}")
         with st.expander("Tickets déjà ouverts sur cet équipement"):
             st.text(pending["existing"])
-        name = user.strip() if mode == GRAPH_MODE else ""
+        name = account["nom"] if account else ""
         if not name:
-            st.info("Choisis le mode Assistant maintenance et indique ton nom pour approuver.")
+            st.info("Choisis le mode Assistant maintenance et connecte-toi pour approuver.")
         c1, c2 = st.columns(2)
         approve = c1.button("✅ Approuver", type="primary", disabled=not name, use_container_width=True)
         refuse = c2.button("❌ Refuser", use_container_width=True)
@@ -131,7 +150,7 @@ if pending := st.session_state.get("pending"):
         st.rerun()
 
 question = st.chat_input("Pose ta question (ex. « Que montre la figure de l'architecture du Transformer ? »)",
-                         disabled="pending" in st.session_state)
+                         disabled="pending" in st.session_state or (mode == GRAPH_MODE and not account))
 if question:
     with st.chat_message("user"):
         st.markdown(question)

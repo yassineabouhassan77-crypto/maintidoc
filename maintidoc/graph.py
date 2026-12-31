@@ -192,11 +192,13 @@ def build_graph(tools: dict[str, BaseTool], checkpointer: Any = None):
     return g.compile(checkpointer=InMemorySaver() if checkpointer is None else checkpointer)
 
 
+async def arun_turn(payload: Any, thread_id: str, checkpointer: InMemorySaver) -> dict[str, Any]:
+    graph = build_graph(await load_tools(), checkpointer)
+    return await graph.ainvoke(payload, {"configurable": {"thread_id": thread_id}})
+
+
 def run_turn(payload: Any, thread_id: str, checkpointer: InMemorySaver) -> dict[str, Any]:
     """Version synchrone pour Streamlit. Le graphe est reconstruit à chaque appel (ses clients HTTP sont
     liés à une boucle asyncio) ; c'est `checkpointer` qui garde le graphe en pause entre deux clics."""
-    async def go() -> dict[str, Any]:
-        graph = build_graph(await load_tools(), checkpointer)
-        return await graph.ainvoke(payload, {"configurable": {"thread_id": thread_id}})
+    return asyncio.run(arun_turn(payload, thread_id, checkpointer))
 
-    return asyncio.run(go())

@@ -3,12 +3,13 @@
 python scripts/approve_ticket.py --user "S. Moreau" --equipment CMP-01 --title "..." --description "..."
 """
 import argparse
+import getpass
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from maintidoc import approvals, maintenance  # noqa: E402
+from maintidoc import approvals, auth, maintenance  # noqa: E402
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
@@ -21,7 +22,8 @@ if __name__ == "__main__":
     try:
         eq, title, description = maintenance.clean_ticket(a.equipment, a.title, a.description)
         maintenance.check_can_create(a.user)
-    except (ValueError, PermissionError) as e:
+        auth.check_password(a.user, getpass.getpass(f"Mot de passe de {a.user} : "))
+    except (ValueError, PermissionError, auth.AuthError) as e:
         sys.exit(f"Refusé : {e}")
 
     print(f"Équipement  : {eq}\nTitre       : {title}\nDescription : {description}\nApprouvé par: {a.user}\n")

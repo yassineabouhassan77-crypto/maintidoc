@@ -12,6 +12,15 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     role TEXT NOT NULL CHECK (role IN ('technicien', 'responsable', 'lecteur'))
 );
 
+-- NULL = pas de mot de passe : connexion impossible (scripts/set_password.py)
+ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS password_hash TEXT;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,  -- empreinte SHA-256 du jeton de session, jamais le jeton lui-même
+    nom        TEXT NOT NULL REFERENCES utilisateurs (nom) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS interventions (
     id           SERIAL PRIMARY KEY,
     equipment_id TEXT NOT NULL,

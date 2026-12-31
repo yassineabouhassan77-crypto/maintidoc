@@ -147,4 +147,4 @@ introuvable, le point est affiché avec un avertissement. Si le JSON est inutili
 - CLIP ViT-B/32 est surtout entraîné en anglais : requêtes image en français moins précises
   (piste : CLIP multilingue `clip-ViT-B-32-multilingual-v1`).
 - Qwen 7B peut parfois ignorer un outil ou mal formater une citation ; température basse (0.1).
-- Pas de contrôle d'accès par document (prévu étapes 3–4).
+- Pas de contrôle d'accès par document : toute personne connectée peut interroger tous les manuels.

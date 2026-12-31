@@ -137,8 +137,34 @@ Le même assistant est disponible dans l'interface (`streamlit run app.py`), mod
 L'accord produit un jeton signé, valable 15 minutes, lié à ce contenu et à cet utilisateur. Le serveur MCP vérifie
 le jeton et le rôle, et une demande répétée ne crée pas de doublon.
 
-> Limite : le nom passé à `--user` n'est pas authentifié (prévu à l'étape 4). Le serveur MCP n'écoute donc que
-> sur `127.0.0.1`.
+> Le serveur MCP n'a pas de connexion : il n'écoute donc que sur `127.0.0.1`. La personne qui approuve, elle, doit se
+> connecter (étape 4).
+
+## Étape 4 : connexion et API REST (en cours)
+
+```bash
+python scripts/seed_maintenance.py          # ajoute les tables de connexion, sans toucher aux données existantes
+python scripts/set_password.py "S. Moreau"  # sans mot de passe, un utilisateur ne peut pas se connecter
+python -m maintidoc.mcp_server              # terminal 1
+python -m maintidoc.api                     # terminal 2 : http://127.0.0.1:8000/docs
+```
+
+| Requête | Rôle |
+|---|---|
+| `POST /login`, `POST /logout`, `GET /moi` | Session de 12 h, jeton à envoyer dans `Authorization: Bearer …` |
+| `POST /questions` | Question, avec photo JPEG/PNG facultative. Réponse, ou ticket à valider |
+| `POST /tickets/{demande_id}/decision` | `{"approuve": true}` ou `false`, par la personne qui a fait la demande |
+
+- Mots de passe hachés (scrypt), jetons de session et d'approbation stockés sous forme d'empreintes, blocage de 15 min
+  après 5 échecs, sessions fermées quand le mot de passe change.
+- L'approbateur d'un ticket est la personne connectée, jamais un nom envoyé dans la requête.
+- L'interface Streamlit exige la même connexion en mode Assistant maintenance. Les modes documentaires et l'indexation
+  restent sans connexion : `.streamlit/config.toml` limite donc l'interface à ce PC.
+- L'API doit tourner en un seul processus, et sans HTTPS elle ne doit pas être exposée sur un réseau.
+
+```bash
+pytest tests/     # 38 tests, sur une base Docker jetable (sans Ollama ni serveur MCP)
+```
 
 ## Captures d'écran
 
@@ -200,9 +226,12 @@ maintidoc/
 │   ├── agent.py           # Agent LangChain + outils
 │   ├── maintenance.py     # Équipements, interventions, tickets (PostgreSQL)
 │   ├── approvals.py       # Jetons d'approbation signés
+│   ├── auth.py            # Mots de passe et sessions
+│   ├── api.py             # API REST (FastAPI)
 │   ├── mcp_server.py      # Serveur MCP (4 outils)
 │   └── graph.py           # Graphe LangGraph + validation humaine
-├── scripts/ingest.py, ask.py, seed_maintenance.py, approve_ticket.py, assistant.py
+├── scripts/ingest.py, ask.py, seed_maintenance.py, approve_ticket.py, assistant.py, set_password.py
+├── tests/                 # Connexion, API, tickets
 ├── scripts/evaluate.py, build_rerank_data.py, train_reranker.py   # Étape 2
 ├── data/eval/questions.jsonl   # 60 questions de test avec pages attendues
 ├── docker-compose.yml     # pgvector/pgvector:pg16 (+ Ollama optionnel)
@@ -210,4 +239,4 @@ maintidoc/
 ```
 
 ## Suite (étape 4)
-FastAPI + bot Telegram/Discord, Docker Compose complet, tests de sécurité.
+Bot Telegram, Docker Compose complet, suite des tests de sécurité.
