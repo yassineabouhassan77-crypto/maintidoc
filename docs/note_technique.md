@@ -132,6 +132,7 @@ introuvable, le point est affiché avec un avertissement. Si le JSON est inutili
 | Se faire passer pour un autre | Mots de passe scrypt, sessions révocables, blocage après 5 échecs, même message si le nom n'existe pas | `tests/test_api.py` |
 | Ticket créé sans accord | Graphe en pause, jeton signé lié au contenu, approbateur = personne connectée, rôle relu en base | `test_api.py`, `test_bot.py`, `test_injection.py` |
 | Fichier piégé à la place d'une photo | Taille limitée avant lecture, image réencodée sans métadonnées, nom ignoré, fichier supprimé | `tests/test_api.py` |
+| Index effacé par erreur ou par n'importe qui | Indexation réservée aux techniciens et responsables, effacement au responsable, case décochée par défaut | `tests/test_ui.py` |
 | Fuite de secrets | Empreintes en base, erreurs sans détail, jeton du bot absent des journaux, aucun secret dans l'image Docker | `test_api.py`, `test_bot.py` |
 | Instructions cachées dans un manuel ou un ticket | Phrases adressées à une IA retirées, rappel placé après le contenu, citations écrites par le code | `tests/test_injection.py` |
 
@@ -145,7 +146,7 @@ technicien est… ») : un filtre ne peut pas la distinguer d'un manuel. Il faut
   source avant une intervention.
 - L'API garde les tickets en attente en mémoire : un seul processus, et un redémarrage annule les demandes non validées.
 - Pas de HTTPS : à ajouter (proxy inverse) avant toute ouverture sur un réseau.
-- L'indexation dans l'interface n'exige pas de connexion ; l'interface n'est donc ouverte que sur la machine locale.
+- Interroger les documents dans l'interface n'exige pas de connexion ; elle n'est donc ouverte que sur la machine locale.
 - Tableaux à en-têtes fusionnés mal lus : le score EN-FR du Transformer (big) est donné à 28,4 au lieu de 41,0.
 - Photo jointe : le LLM ne la voit pas, il décrit la figure des manuels qui lui ressemble le plus.
 - Avec `qwen3-vl:2b-instruct`, l'agent n'a déclenché aucun outil de lui-même sur les questions testées :

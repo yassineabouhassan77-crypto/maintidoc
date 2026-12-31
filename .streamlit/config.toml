@@ -1,4 +1,4 @@
-# Accessible depuis ce PC seulement : l'indexation (qui peut vider l'index) n'exige pas de connexion
+# Accessible depuis ce PC seulement : interroger les documents n'exige pas de connexion
 [server]
 address = "127.0.0.1"
 maxUploadSize = 100

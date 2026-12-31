@@ -15,31 +15,71 @@ st.caption("Assistant documentaire pour techniciens de maintenance — RAG multi
 
 # ------------------------------------------------------------------ sidebar
 with st.sidebar:
-    st.header("1. Document")
-    up = st.file_uploader("Charger un PDF", type=["pdf"])
-    use_sample = st.checkbox("Utiliser l'exemple « Attention is all you need »", value=up is None)
-    caption = st.checkbox("Décrire les images avec le VLM (plus lent)", value=True)
-    reset = st.checkbox("Vider l'index avant l'indexation", value=True)
+    from maintidoc import auth
+    from maintidoc.maintenance import ROLES_CREATION
 
-    if st.button("📥 Indexer", type="primary", use_container_width=True):
-        from maintidoc.ingestion import ingest_pdf
-        from maintidoc.store import reset_tables
+    st.header("Connexion")
+    account, db_error = None, None
+    try:
+        # relu à chaque action : une session expirée ou fermée ne permet plus rien
+        account = auth.session_user(st.session_state["token"]) if "token" in st.session_state else None
+    except Exception as e:  # noqa: BLE001
+        db_error = e
+        st.error("Base de données injoignable : `docker compose up -d`")
+    if account:
+        st.write(f"Connecté : **{account['nom']}** ({account['role']})")
+        if st.button("Code pour Telegram", use_container_width=True):
+            st.code(f"/start {auth.new_code(account['nom'])}", language=None)
+            st.caption(f"À envoyer au bot dans les {auth.CODE_MINUTES} minutes. Valable une seule fois.")
+        if st.button("Se déconnecter", use_container_width=True):
+            auth.logout(st.session_state.pop("token"))
+            st.rerun()
+    elif not db_error:
+        with st.form("connexion", clear_on_submit=True):
+            name = st.text_input("Nom", placeholder="S. Moreau")
+            password = st.text_input("Mot de passe", type="password")
+            if st.form_submit_button("Se connecter", use_container_width=True):
+                try:
+                    st.session_state["token"] = auth.login(name.strip(), password)["token"]
+                    st.rerun()
+                except auth.AuthError as e:
+                    st.error(str(e))
+                except Exception:  # noqa: BLE001
+                    st.error("Base de données injoignable : `docker compose up -d`")
 
-        if up is not None:
-            path = settings.data_dir / "pdfs" / Path(up.name).name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(up.getvalue())
-        elif use_sample:
-            path = settings.data_dir / "pdfs" / "attention_is_all_you_need.pdf"
-        else:
-            st.error("Choisis un PDF.")
-            st.stop()
-        if reset:
-            reset_tables()
-        bar = st.progress(0.0, text="Démarrage…")
-        stats = ingest_pdf(path, caption=caption, progress=lambda m, f: bar.progress(min(f, 1.0), text=m))
-        st.session_state["stats"] = stats
-        st.success("Indexation terminée")
+    st.header("1. Documents")
+    role = account["role"] if account else ""
+    if role not in ROLES_CREATION:
+        st.caption("Ajouter un manuel : réservé aux techniciens et responsables connectés.")
+    else:
+        up = st.file_uploader("Charger un PDF", type=["pdf"])
+        use_sample = st.checkbox("Utiliser l'exemple « Attention is all you need »", value=up is None)
+        caption = st.checkbox("Décrire les images avec le VLM (plus lent)", value=True)
+        # réindexer un document remplace déjà son ancienne version : vider tout l'index est rarement utile
+        reset = role == "responsable" and st.checkbox("Effacer TOUS les documents indexés avant", value=False)
+
+        if st.button("📥 Indexer", type="primary", use_container_width=True):
+            from maintidoc.ingestion import ingest_pdf
+            from maintidoc.store import reset_tables
+
+            if up is not None:
+                if not up.getvalue().startswith(b"%PDF-"):
+                    st.error("Ce fichier n'est pas un PDF.")
+                    st.stop()
+                path = settings.data_dir / "pdfs" / Path(up.name).name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(up.getvalue())
+            elif use_sample:
+                path = settings.data_dir / "pdfs" / "attention_is_all_you_need.pdf"
+            else:
+                st.error("Choisis un PDF.")
+                st.stop()
+            if reset:
+                reset_tables()
+            bar = st.progress(0.0, text="Démarrage…")
+            stats = ingest_pdf(path, caption=caption, progress=lambda m, f: bar.progress(min(f, 1.0), text=m))
+            st.session_state["stats"] = stats
+            st.success("Indexation terminée")
 
     if "stats" in st.session_state:
         s = st.session_state["stats"]
@@ -50,32 +90,9 @@ with st.sidebar:
         c3.metric("Images", s["images"])
 
     st.header("2. Mode")
-    account = None
     mode = st.radio("Pipeline", ["Agent LangChain (outils)", "RAG simple", GRAPH_MODE], index=0)
     if mode == GRAPH_MODE:
-        st.caption("Nécessite le serveur MCP : `python -m maintidoc.mcp_server`")
-        from maintidoc import auth
-
-        # relu à chaque action : une session expirée ou fermée ne permet plus rien
-        account = auth.session_user(st.session_state.get("token", ""))
-        if account:
-            st.write(f"Connecté : **{account['nom']}** ({account['role']})")
-            if st.button("Code pour Telegram", use_container_width=True):
-                st.code(f"/start {auth.new_code(account['nom'])}", language=None)
-                st.caption(f"À envoyer au bot dans les {auth.CODE_MINUTES} minutes. Valable une seule fois.")
-            if st.button("Se déconnecter", use_container_width=True):
-                auth.logout(st.session_state.pop("token"))
-                st.rerun()
-        else:
-            with st.form("connexion", clear_on_submit=True):
-                name = st.text_input("Nom", placeholder="S. Moreau")
-                password = st.text_input("Mot de passe", type="password")
-                if st.form_submit_button("Se connecter", use_container_width=True):
-                    try:
-                        st.session_state["token"] = auth.login(name.strip(), password)["token"]
-                        st.rerun()
-                    except auth.AuthError as e:
-                        st.error(str(e))
+        st.caption("Nécessite une connexion et le serveur MCP : `python -m maintidoc.mcp_server`")
     photo = st.file_uploader("Joindre une photo (optionnel)", type=["png", "jpg", "jpeg"])
     if st.button("🗑️ Effacer la conversation", use_container_width=True):
         st.session_state["history"] = []

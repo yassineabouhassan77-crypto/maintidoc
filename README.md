@@ -57,7 +57,9 @@ ollama pull qwen2.5vl:7b             # VLM pour décrire les images (optionnel :
 ## Utilisation
 
 ```bash
-# Interface
+# Interface (poser une question est libre ; indexer demande une connexion)
+python scripts/seed_maintenance.py
+python scripts/set_password.py "S. Moreau"
 streamlit run app.py
 
 # Ou en ligne de commande
@@ -159,8 +161,9 @@ python -m maintidoc.api                     # terminal 2 : http://127.0.0.1:8000
 - Mots de passe hachés (scrypt), jetons de session et d'approbation stockés sous forme d'empreintes, blocage de 15 min
   après 5 échecs, sessions fermées quand le mot de passe change.
 - L'approbateur d'un ticket est la personne connectée, jamais un nom envoyé dans la requête.
-- L'interface Streamlit exige la même connexion en mode Assistant maintenance. Les modes documentaires et l'indexation
-  restent sans connexion : `.streamlit/config.toml` limite donc l'interface à ce PC.
+- L'interface Streamlit utilise la même connexion : obligatoire pour l'assistant maintenance, pour indexer (technicien ou
+  responsable) et pour vider l'index (responsable). Poser une question sur les documents reste libre, donc
+  `.streamlit/config.toml` limite l'interface à ce PC.
 - L'API doit tourner en un seul processus, et sans HTTPS elle ne doit pas être exposée sur un réseau.
 
 ### Bot Telegram
@@ -189,8 +192,8 @@ conteneurs tournent sans privilèges, et le bot ne reçoit ni les accès à la b
 ### Tests
 
 ```bash
-pytest            # 49 tests : connexion, API, bot, tickets (base Docker jetable, sans Ollama)
-pytest -m llm     # 28 tests : instructions cachées dans un manuel, un ticket ou une question (vrai LLM)
+pytest            # connexion, API, interface, bot, tickets (base Docker jetable, sans Ollama)
+pytest -m llm     # instructions cachées dans un manuel, un ticket ou une question (vrai LLM)
 ```
 
 ## Captures d'écran
@@ -261,7 +264,7 @@ maintidoc/
 │   ├── mcp_server.py      # Serveur MCP (4 outils)
 │   └── graph.py           # Graphe LangGraph + validation humaine
 ├── scripts/ingest.py, ask.py, seed_maintenance.py, approve_ticket.py, assistant.py, set_password.py
-├── tests/                 # Connexion, API, bot, tickets, injections
+├── tests/                 # Connexion, API, interface, bot, tickets, injections
 ├── scripts/evaluate.py, build_rerank_data.py, train_reranker.py   # Étape 2
 ├── data/eval/questions.jsonl   # 60 questions de test avec pages attendues
 ├── Dockerfile, docker-compose.yml   # Base seule, ou application complète (profils app, telegram, ollama)
