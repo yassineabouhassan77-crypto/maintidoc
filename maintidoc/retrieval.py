@@ -1,13 +1,16 @@
 """Recherche dans PGVector : texte, filtrage par type, texte→image (CLIP), puis reclassement (cross-encoder)."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from llama_index.core.vector_stores import (FilterOperator, MetadataFilter, MetadataFilters,
                                             VectorStoreQuery)
 
 from . import models
 from .config import settings
+from .injection import neutralize
 from .store import image_store, text_store
 
 
@@ -25,13 +28,22 @@ class Hit:
         return f"[{self.source}, p.{self.page}, {self.type}]"
 
 
+def _local_image(path: str | None) -> str | None:
+    """Le chemin enregistré est celui de la machine qui a indexé (ex. Windows) : dans Docker, on retrouve l'image
+    par ses deux derniers éléments, <document>/<image>."""
+    if not path or Path(path).exists():
+        return path
+    local = settings.image_dir.joinpath(*re.split(r"[\\/]", path)[-2:])
+    return str(local) if local.exists() else path
+
+
 def _to_hits(res) -> list[Hit]:
     hits = []
     for node, score in zip(res.nodes or [], res.similarities or []):
         m = node.metadata or {}
         hits.append(Hit(text=node.get_content(), score=float(score), source=m.get("source", "?"),
                         page=m.get("page"), type=m.get("type", "text"),
-                        image_path=m.get("image_path"), meta=m))
+                        image_path=_local_image(m.get("image_path")), meta=m))
     return hits
 
 
@@ -83,5 +95,5 @@ def search_by_image(image_path: str, k: int = 3) -> list[Hit]:
 
 
 def format_context(hits: list[Hit], max_chars: int = 1800) -> str:
-    return "\n\n".join(f"Source {i} {h.ref()} (score={h.score:.2f}):\n{h.text[:max_chars]}"
+    return "\n\n".join(f"Source {i} {h.ref()} (score={h.score:.2f}):\n{neutralize(h.text[:max_chars])}"
                        for i, h in enumerate(hits, 1))

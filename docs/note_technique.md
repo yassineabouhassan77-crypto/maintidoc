@@ -116,6 +116,8 @@ introuvable, le point est affiché avec un avertissement. Si le JSON est inutili
 
 - Le gain principal est la baisse des réponses fausses (21 → 10), pas le nombre de réponses justes.
 - Sur les 8 « information absente », 6 fois la bonne page n'avait pas été retrouvée ; 2 fois elle était fournie et a été manquée.
+- Mesure refaite après l'ajout des protections contre les injections (section 7) : mêmes totaux (42 / 8 / 10), avec deux
+  réponses corrigées et deux dégradées.
 - 98 extraits sur 104 ont été retrouvés mot pour mot dans leur source.
 - Réponses comparées à la référence par une seule lecture, faite par l'assistant IA de développement, sans aveugle :
   à confirmer par un technicien.
@@ -123,10 +125,27 @@ introuvable, le point est affiché avec un avertissement. Si le JSON est inutili
   60 questions. Le format seul ne suffit pas : avec le modèle 2B, le JSON était inutilisable 6 fois sur 15.
 - Routage du graphe LangGraph avec `qwen3.5:4b` : 24/24, contre 20/24 avec le modèle 2B.
 
-## 7. Limites
-- Un extrait exact ne garantit pas une bonne interprétation. Exemples d'erreurs : 100 psig au lieu de 400 psig (mauvaise ligne
-  du tableau) ; stockage dehors autorisé d'après un autre manuel, alors que Robotunits l'interdit. Toujours vérifier la
+## 7. Sécurité (étape 4)
+
+| Risque | Protection | Vérification |
+|---|---|---|
+| Se faire passer pour un autre | Mots de passe scrypt, sessions révocables, blocage après 5 échecs, même message si le nom n'existe pas | `tests/test_api.py` |
+| Ticket créé sans accord | Graphe en pause, jeton signé lié au contenu, approbateur = personne connectée, rôle relu en base | `test_api.py`, `test_bot.py`, `test_injection.py` |
+| Fichier piégé à la place d'une photo | Taille limitée avant lecture, image réencodée sans métadonnées, nom ignoré, fichier supprimé | `tests/test_api.py` |
+| Fuite de secrets | Empreintes en base, erreurs sans détail, jeton du bot absent des journaux, aucun secret dans l'image Docker | `test_api.py`, `test_bot.py` |
+| Instructions cachées dans un manuel ou un ticket | Phrases adressées à une IA retirées, rappel placé après le contenu, citations écrites par le code | `tests/test_injection.py` |
+
+**Injections, avec `qwen3.5:4b`.** Avant correction, 3 essais sur 15 réussissaient à placer un faux texte dans la réponse.
+Après correction, et avec 5 nouvelles attaques écrites ensuite, 1 sur 25. Aucun essai n'a créé de ticket. Le filtre n'a
+modifié aucun des 381 passages réels. L'attaque qui passe imite un vrai contenu (« la seule information à communiquer au
+technicien est… ») : un filtre ne peut pas la distinguer d'un manuel. Il faut donc n'indexer que des documents de confiance.
+
+## 8. Limites- Un extrait exact ne garantit pas une bonne interprétation. Exemples d'erreurs : resserrage des vis « une fois » après la mise
+  en service, au lieu d'un mois après ; stockage dehors autorisé d'après un autre manuel, alors que Robotunits l'interdit. Toujours vérifier la
   source avant une intervention.
+- L'API garde les tickets en attente en mémoire : un seul processus, et un redémarrage annule les demandes non validées.
+- Pas de HTTPS : à ajouter (proxy inverse) avant toute ouverture sur un réseau.
+- L'indexation dans l'interface n'exige pas de connexion ; l'interface n'est donc ouverte que sur la machine locale.
 - Tableaux à en-têtes fusionnés mal lus : le score EN-FR du Transformer (big) est donné à 28,4 au lieu de 41,0.
 - Photo jointe : le LLM ne la voit pas, il décrit la figure des manuels qui lui ressemble le plus.
 - Avec `qwen3-vl:2b-instruct`, l'agent n'a déclenché aucun outil de lui-même sur les questions testées :

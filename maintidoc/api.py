@@ -5,13 +5,10 @@ Documentation interactive            :  http://127.0.0.1:8000/docs
 """
 from __future__ import annotations
 
-import io
 import logging
 import os
-import tempfile
 import time
 import uuid
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
@@ -20,21 +17,16 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
-from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, StrictBool
 
-from . import auth
+from . import auth, photos
 from .graph import arun_turn
 
 log = logging.getLogger(__name__)
 
 HOST = os.getenv("API_HOST", "127.0.0.1")
 PORT = int(os.getenv("API_PORT", "8000"))
-MAX_PHOTO_BYTES = 8 * 1024 * 1024
-MAX_PHOTO_PIXELS = 40_000_000
 PENDING_SECONDS = 15 * 60
-# dossier lu aussi par le serveur MCP
-PHOTO_DIR = Path(os.getenv("PHOTO_DIR", tempfile.gettempdir()))
 
 app = FastAPI(title="MaintiDoc", description="Assistant documentaire pour techniciens de maintenance.")
 bearer = HTTPBearer(auto_error=False)
@@ -48,6 +40,15 @@ _busy: set[str] = set()
 class Identifiants(BaseModel):
     nom: str = Field(min_length=1, max_length=100)
     mot_de_passe: str = Field(min_length=1, max_length=auth.MAX_PASSWORD)
+
+
+class CodeSaisi(BaseModel):
+    code: str = Field(min_length=1, max_length=50)
+
+
+class Code(BaseModel):
+    code: str
+    expire_dans: int = Field(description="secondes")
 
 
 class Session(BaseModel):
@@ -98,7 +99,7 @@ async def limiter_taille(request: Request, call_next):
     length = request.headers.get("content-length", "")
     if "transfer-encoding" in request.headers and not length:
         return JSONResponse({"detail": "Content-Length obligatoire."}, 411)
-    if length.isdigit() and int(length) > MAX_PHOTO_BYTES + 100_000:
+    if length.isdigit() and int(length) > photos.MAX_BYTES + 100_000:
         return JSONResponse({"detail": "Requête trop lourde (photo de 8 Mo maximum)."}, 413)
     return await call_next(request)
 
@@ -119,6 +120,20 @@ def login(ids: Identifiants) -> Session:
     return Session(**account, expire_dans=auth.SESSION_HOURS * 3600)
 
 
+@app.post("/codes")
+def creer_code(user: User) -> Code:
+    """Code à usage unique, pour relier le bot Telegram sans y taper son mot de passe."""
+    return Code(code=auth.new_code(user["nom"]), expire_dans=auth.CODE_MINUTES * 60)
+
+
+@app.post("/login/code")
+def login_code(body: CodeSaisi) -> Session:
+    try:
+        return Session(**auth.login_with_code(body.code), expire_dans=auth.SESSION_HOURS * 3600)
+    except auth.AuthError as exc:
+        raise HTTPException(401, str(exc)) from None
+
+
 @app.post("/logout", status_code=204)
 def logout(user: User) -> None:
     auth.logout(user["token"])
@@ -127,23 +142,6 @@ def logout(user: User) -> None:
 @app.get("/moi")
 def moi(user: User) -> Utilisateur:
     return Utilisateur(**user)
-
-
-def _save_photo(data: bytes) -> Path:
-    """Réencode la photo : seule une vraie image, sans métadonnées ni nom fourni par l'utilisateur, touche le disque."""
-    if len(data) > MAX_PHOTO_BYTES:
-        raise HTTPException(413, "Photo trop lourde (8 Mo maximum).")
-    try:
-        with Image.open(io.BytesIO(data), formats=["JPEG", "PNG"]) as img:
-            if img.width * img.height > MAX_PHOTO_PIXELS:  # lu dans l'en-tête, avant de décompresser
-                raise HTTPException(413, "Photo trop grande (40 mégapixels maximum).")
-            img = ImageOps.exif_transpose(img).convert("RGB")  # orientation du téléphone
-            img.thumbnail((2000, 2000))
-            path = PHOTO_DIR / f"maintidoc_{uuid.uuid4().hex}.jpg"
-            img.save(path, "JPEG", quality=90)
-            return path
-    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
-        raise HTTPException(415, "Photo illisible : JPEG ou PNG attendu.") from None
 
 
 def _purge() -> None:
@@ -176,7 +174,10 @@ async def poser_question(user: User, question: Annotated[str, Form(min_length=1,
     path = None
     try:
         if photo is not None:
-            path = await run_in_threadpool(_save_photo, await photo.read(MAX_PHOTO_BYTES + 1))
+            try:
+                path = await run_in_threadpool(photos.save_photo, await photo.read(photos.MAX_BYTES + 1))
+            except ValueError as exc:
+                raise HTTPException(413 if isinstance(exc, photos.PhotoTooLarge) else 415, str(exc)) from None
         thread_id = uuid.uuid4().hex
         state = await _turn({"question": question, "image_path": str(path or "")}, thread_id)
     finally:

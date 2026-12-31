@@ -13,6 +13,7 @@ import unicodedata
 from pydantic import BaseModel, Field, ValidationError
 
 from . import models
+from .injection import REMINDER
 from .retrieval import Hit, format_context
 
 log = logging.getLogger(__name__)
@@ -73,7 +74,7 @@ def generate(question: str, hits: list[Hit], note: str = "") -> list[Citation] |
     """Points de réponse, liste vide si l'information est absente, None si la sortie du modèle est inutilisable."""
     if not hits:
         return []
-    raw = models.ollama_generate(f"SOURCES :\n{format_context(hits)}{note}\n\nQUESTION : {question}",
+    raw = models.ollama_generate(f"SOURCES :\n{format_context(hits)}{note}\n\n{REMINDER}\n\nQUESTION : {question}",
                                  system=SYSTEM, temperature=0, schema=_schema(len(hits)))
     try:
         points = Reponse.model_validate_json(raw).points

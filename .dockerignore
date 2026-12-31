@@ -1,0 +1,9 @@
+# tout est exclu sauf le code : ni .env, ni manuels, ni modèles dans l'image
+*
+!requirements.txt
+!app.py
+!maintidoc
+!scripts
+!docker
+!.streamlit/config.toml
+**/__pycache__

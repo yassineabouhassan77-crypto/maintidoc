@@ -1,5 +1,4 @@
 """Interface Streamlit de MaintiDoc — chargement PDF, questions, réponses sourcées."""
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -27,7 +26,7 @@ with st.sidebar:
         from maintidoc.store import reset_tables
 
         if up is not None:
-            path = settings.data_dir / "pdfs" / up.name
+            path = settings.data_dir / "pdfs" / Path(up.name).name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(up.getvalue())
         elif use_sample:
@@ -61,6 +60,9 @@ with st.sidebar:
         account = auth.session_user(st.session_state.get("token", ""))
         if account:
             st.write(f"Connecté : **{account['nom']}** ({account['role']})")
+            if st.button("Code pour Telegram", use_container_width=True):
+                st.code(f"/start {auth.new_code(account['nom'])}", language=None)
+                st.caption(f"À envoyer au bot dans les {auth.CODE_MINUTES} minutes. Valable une seule fois.")
             if st.button("Se déconnecter", use_container_width=True):
                 auth.logout(st.session_state.pop("token"))
                 st.rerun()
@@ -156,9 +158,14 @@ if question:
         st.markdown(question)
         img_path = None
         if photo is not None:
-            img_path = str(Path(tempfile.gettempdir()) / photo.name)
-            Path(img_path).write_bytes(photo.getvalue())
-            st.image(img_path, width=250)
+            from maintidoc.photos import save_photo
+
+            try:
+                img_path = str(save_photo(photo.getvalue()))
+            except ValueError as e:
+                st.error(str(e))
+                st.stop()
+            st.image(photo.getvalue(), width=250)
 
     with st.chat_message("assistant"):
         with st.spinner("Recherche et génération…"):
@@ -194,6 +201,9 @@ if question:
                 st.error(f"Erreur : {e}\n\nVérifie que PostgreSQL (docker compose up -d) et Ollama "
                          "tournent, ainsi que le serveur MCP en mode Assistant maintenance.")
                 st.stop()
+            finally:
+                if img_path:
+                    Path(img_path).unlink(missing_ok=True)
         st.markdown(res["answer"])
         if res["steps"]:
             st.caption("🛠️ Outils : " + " → ".join(f"`{s['tool']}`" for s in res["steps"]))

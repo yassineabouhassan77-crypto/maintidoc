@@ -1,30 +1,114 @@
+# docker compose up -d                                  base de données seule (application lancée à la main)
+# docker compose --profile app up -d --build            application complète : http://localhost:8501
+# docker compose --profile app --profile telegram up -d avec le bot
+#
+# Ports ouverts sur 127.0.0.1 seulement : rien n'est joignable depuis le réseau.
+
+x-app: &app
+  build: .
+  image: maintidoc-app
+  env_file: .env
+  environment: &env
+    PG_HOST: postgres
+    PG_PORT: "5432"
+    MCP_URL: http://mcp:8765/mcp
+    API_URL: http://api:8000
+    # Ollama tourne sur la machine hôte (accès au GPU)
+    OLLAMA_BASE_URL: ${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - ./data:/app/data
+    - ./models:/app/models:ro
+    - huggingface:/home/app/.cache/huggingface
+    - photos:/photos
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  profiles: ["app"]
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
     container_name: maintidoc-pg
     environment:
-      POSTGRES_USER: maintidoc
-      POSTGRES_PASSWORD: maintidoc
-      POSTGRES_DB: maintidoc
+      POSTGRES_USER: ${PG_USER:-maintidoc}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-maintidoc}
+      POSTGRES_DB: ${PG_DATABASE:-maintidoc}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U maintidoc"]
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-maintidoc}"]
       interval: 5s
       retries: 10
+
+  mcp:
+    <<: *app
+    command: python -m maintidoc.mcp_server
+    environment:
+      <<: *env
+      MCP_HOST: 0.0.0.0  # réseau interne de Docker : aucun port publié
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8765), 2).close()"]
+      interval: 5s
+      retries: 10
+      start_period: 300s  # premier démarrage : téléchargement des modèles
+
+  api:
+    <<: *app
+    command: python -m maintidoc.api
+    environment:
+      <<: *env
+      API_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      mcp: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/sante', timeout=2)"]
+      interval: 5s
+      retries: 10
+      start_period: 60s
+
+  ui:
+    <<: *app
+    command: streamlit run app.py --server.address=0.0.0.0 --server.headless=true --browser.gatherUsageStats=false
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      mcp: {condition: service_healthy}
+
+  bot:
+    <<: *app
+    command: python -m maintidoc.telegram_bot
+    # ni base, ni secret d'approbation, ni manuels : le bot ne connaît que l'API
+    env_file: []
+    environment:
+      API_URL: http://api:8000
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes: []
+    depends_on:
+      api: {condition: service_healthy}
+    profiles: ["telegram"]
 
   ollama:
     image: ollama/ollama:latest
     container_name: maintidoc-ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama:/root/.ollama
-    profiles: ["ollama"]   # optionnel : `docker compose --profile ollama up -d` si Ollama n'est pas installé en local
+    # optionnel, si Ollama n'est pas installé sur la machine : --profile ollama
+    # et OLLAMA_DOCKER_URL=http://ollama:11434 dans .env
+    profiles: ["ollama"]
 
 volumes:
   pgdata:
   ollama:
+  huggingface:
+  photos:

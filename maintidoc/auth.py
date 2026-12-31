@@ -13,6 +13,7 @@ from typing import Any
 from . import maintenance
 
 SESSION_HOURS = 12
+CODE_MINUTES = 5
 MIN_PASSWORD, MAX_PASSWORD = 10, 200
 MAX_FAILURES, FAILURE_WINDOW = 5, 15 * 60  # par nom d'utilisateur
 
@@ -63,6 +64,7 @@ def set_password(user: str, password: str) -> None:
     if not _execute("UPDATE utilisateurs SET password_hash = %s WHERE nom = %s", (hash_password(password), user)):
         raise ValueError(f"Utilisateur inconnu : « {user} ».")
     _execute("DELETE FROM sessions WHERE nom = %s", (user,))
+    _execute("DELETE FROM codes_connexion WHERE nom = %s", (user,))
 
 
 def check_password(user: str, password: str) -> dict[str, Any]:
@@ -88,12 +90,35 @@ def check_password(user: str, password: str) -> dict[str, Any]:
 
 
 def login(user: str, password: str) -> dict[str, Any]:
-    account = check_password(user, password)
+    return _open_session(check_password(user, password))
+
+
+def _open_session(account: dict[str, Any]) -> dict[str, Any]:
     token = secrets.token_urlsafe(32)
     _execute("DELETE FROM sessions WHERE expires_at < now()", ())
     _execute("INSERT INTO sessions (token_hash, nom, expires_at) VALUES (%s, %s, now() + make_interval(hours => %s))",
              (_fingerprint(token), account["nom"], SESSION_HOURS))
     return {**account, "token": token}
+
+
+def new_code(user: str) -> str:
+    """Code à usage unique ; un nouveau code annule le précédent."""
+    code = base64.b32encode(secrets.token_bytes(10)).decode()  # 80 bits : impossible à deviner en 5 minutes
+    _execute("DELETE FROM codes_connexion WHERE nom = %s OR expires_at < now()", (user,))
+    _execute("INSERT INTO codes_connexion (code_hash, nom, expires_at) "
+             "VALUES (%s, %s, now() + make_interval(mins => %s))", (_fingerprint(code), user, CODE_MINUTES))
+    return code
+
+
+def login_with_code(code: str) -> dict[str, Any]:
+    with closing(maintenance.connect()) as conn, conn, conn.cursor() as cur:
+        # supprimé et lu en une seule instruction : deux essais simultanés n'ouvrent qu'une session
+        cur.execute("DELETE FROM codes_connexion c USING utilisateurs u WHERE c.code_hash = %s AND u.nom = c.nom "
+                    "AND c.expires_at > now() RETURNING u.nom, u.role", (_fingerprint(code.strip().upper()),))
+        row = cur.fetchone()
+    if not row:
+        raise AuthError("Code inconnu, déjà utilisé ou expiré.")
+    return _open_session({"nom": row[0], "role": row[1]})
 
 
 def session_user(token: str) -> dict[str, Any] | None:

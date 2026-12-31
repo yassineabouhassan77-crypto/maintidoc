@@ -140,7 +140,7 @@ le jeton et le rôle, et une demande répétée ne crée pas de doublon.
 > Le serveur MCP n'a pas de connexion : il n'écoute donc que sur `127.0.0.1`. La personne qui approuve, elle, doit se
 > connecter (étape 4).
 
-## Étape 4 : connexion et API REST (en cours)
+## Étape 4 : connexion, API REST, bot Telegram, Docker et sécurité
 
 ```bash
 python scripts/seed_maintenance.py          # ajoute les tables de connexion, sans toucher aux données existantes
@@ -152,6 +152,7 @@ python -m maintidoc.api                     # terminal 2 : http://127.0.0.1:8000
 | Requête | Rôle |
 |---|---|
 | `POST /login`, `POST /logout`, `GET /moi` | Session de 12 h, jeton à envoyer dans `Authorization: Bearer …` |
+| `POST /codes`, `POST /login/code` | Code à usage unique (5 min) pour relier le bot sans mot de passe |
 | `POST /questions` | Question, avec photo JPEG/PNG facultative. Réponse, ou ticket à valider |
 | `POST /tickets/{demande_id}/decision` | `{"approuve": true}` ou `false`, par la personne qui a fait la demande |
 
@@ -162,8 +163,34 @@ python -m maintidoc.api                     # terminal 2 : http://127.0.0.1:8000
   restent sans connexion : `.streamlit/config.toml` limite donc l'interface à ce PC.
 - L'API doit tourner en un seul processus, et sans HTTPS elle ne doit pas être exposée sur un réseau.
 
+### Bot Telegram
+
+1. Créer un bot avec [@BotFather](https://t.me/BotFather) (`/newbot`) et mettre son jeton dans `.env` : `TELEGRAM_BOT_TOKEN=…`
+2. Lancer le serveur MCP, l'API, puis `python -m maintidoc.telegram_bot`
+3. Dans l'interface, mode Assistant maintenance, une fois connecté : **Code pour Telegram**, puis envoyer ce code au bot
+
+Le bot répond en conversation privée seulement, accepte les photos, et affiche les boutons Approuver / Refuser pour un
+ticket. Le mot de passe ne passe jamais par Telegram ; les questions, photos et réponses, si : ne pas l'utiliser pour des
+documents confidentiels. Les comptes sont à relier de nouveau après 12 h ou un redémarrage du bot.
+
+### Application complète avec Docker
+
 ```bash
-pytest tests/     # 38 tests, sur une base Docker jetable (sans Ollama ni serveur MCP)
+docker compose --profile app up -d --build                 # interface http://localhost:8501, API http://localhost:8000/docs
+docker compose --profile app --profile telegram up -d      # avec le bot
+docker compose --profile app exec mcp python scripts/seed_maintenance.py
+docker compose --profile app exec api python scripts/set_password.py "S. Moreau"
+```
+
+Ollama reste sur la machine, pour utiliser le GPU. Prévoir 4 Go d'espace pour l'image et 1 à 2 Go pour les modèles,
+téléchargés au premier démarrage. Les ports ne sont ouverts que sur `127.0.0.1`, le serveur MCP n'est pas publié, les
+conteneurs tournent sans privilèges, et le bot ne reçoit ni les accès à la base ni le secret d'approbation.
+
+### Tests
+
+```bash
+pytest            # 49 tests : connexion, API, bot, tickets (base Docker jetable, sans Ollama)
+pytest -m llm     # 28 tests : instructions cachées dans un manuel, un ticket ou une question (vrai LLM)
 ```
 
 ## Captures d'écran
@@ -228,15 +255,16 @@ maintidoc/
 │   ├── approvals.py       # Jetons d'approbation signés
 │   ├── auth.py            # Mots de passe et sessions
 │   ├── api.py             # API REST (FastAPI)
+│   ├── photos.py          # Vérification et réencodage des photos
+│   ├── injection.py       # Phrases adressées à une IA, retirées avant le LLM
+│   ├── telegram_bot.py    # Bot Telegram (client de l'API)
 │   ├── mcp_server.py      # Serveur MCP (4 outils)
 │   └── graph.py           # Graphe LangGraph + validation humaine
 ├── scripts/ingest.py, ask.py, seed_maintenance.py, approve_ticket.py, assistant.py, set_password.py
-├── tests/                 # Connexion, API, tickets
+├── tests/                 # Connexion, API, bot, tickets, injections
 ├── scripts/evaluate.py, build_rerank_data.py, train_reranker.py   # Étape 2
 ├── data/eval/questions.jsonl   # 60 questions de test avec pages attendues
-├── docker-compose.yml     # pgvector/pgvector:pg16 (+ Ollama optionnel)
+├── Dockerfile, docker-compose.yml   # Base seule, ou application complète (profils app, telegram, ollama)
 └── docs/note_technique.md # Modèles, outils, limites, exemples Q/R
 ```
 
-## Suite (étape 4)
-Bot Telegram, Docker Compose complet, suite des tests de sécurité.

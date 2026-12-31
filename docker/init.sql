@@ -21,6 +21,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at TIMESTAMPTZ NOT NULL
 );
 
+-- Codes à usage unique pour relier un autre client (bot Telegram) sans y taper son mot de passe
+CREATE TABLE IF NOT EXISTS codes_connexion (
+    code_hash  TEXT PRIMARY KEY,
+    nom        TEXT NOT NULL REFERENCES utilisateurs (nom) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS interventions (
     id           SERIAL PRIMARY KEY,
     equipment_id TEXT NOT NULL,
