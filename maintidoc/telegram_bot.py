@@ -22,7 +22,7 @@ log = logging.getLogger("maintidoc.bot")
 API_URL = os.getenv("API_URL", f"http://127.0.0.1:{os.getenv('API_PORT', '8000')}")
 MAX_MESSAGE = 4000  # Telegram refuse au-delà de 4096 caractères
 HELP = ("Je réponds à partir des manuels, de l'historique et des tickets de maintenance.\n\n"
-        "Pour relier ton compte : interface MaintiDoc → mode Assistant maintenance → « Code pour Telegram », "
+        "Pour relier ton compte : connecte-toi à l'interface MaintiDoc, clique sur « Code pour Telegram », "
         "puis envoie ici /start suivi du code.\n\n"
         "Ensuite, pose ta question, avec une photo si besoin. /deconnexion ferme la session.\n"
         "N'envoie jamais ton mot de passe ici.")

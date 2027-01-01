@@ -172,7 +172,7 @@ python -m maintidoc.api                     # terminal 2 : http://127.0.0.1:8000
 
 1. Créer un bot avec [@BotFather](https://t.me/BotFather) (`/newbot`) et mettre son jeton dans `.env` : `TELEGRAM_BOT_TOKEN=…`
 2. Lancer le serveur MCP, l'API, puis `python -m maintidoc.telegram_bot`
-3. Dans l'interface, mode Assistant maintenance, une fois connecté : **Code pour Telegram**, puis envoyer ce code au bot
+3. Dans l'interface, une fois connecté : **Code pour Telegram**, puis envoyer ce code au bot
 
 Le bot répond en conversation privée seulement, accepte les photos, et affiche les boutons Approuver / Refuser pour un
 ticket. Le mot de passe ne passe jamais par Telegram ; les questions, photos et réponses, si : ne pas l'utiliser pour des
