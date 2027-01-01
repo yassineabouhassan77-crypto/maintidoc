@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 venv/
 .env
+mots_de_passe_locaux.txt
 data/images/*
 !data/images/.gitkeep
 # manuels constructeurs : protégés par le droit d'auteur, à garder en local
