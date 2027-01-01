@@ -48,11 +48,15 @@ class Brouillon(BaseModel):
     description: str = Field(description="description factuelle du problème, 1 à 3 phrases")
 
 
+HISTORY_HINT = "Pour l'historique ou les tickets d'une machine, précise son code (ex. CMP-01)."
+
+
 class State(TypedDict, total=False):
     question: str
     image_path: str
     equipment_ids: list[str]
     route: list[str]
+    hint: str
     results: Annotated[list[dict[str, str]], operator.add]  # rempli par des branches parallèles
     draft: dict[str, str]
     approved_by: str
@@ -125,6 +129,9 @@ def build_graph(tools: dict[str, BaseTool], checkpointer: Any = None):
         if route == ["rediger"] and len(ids) != 1:
             return {"equipment_ids": ids, "route": [],
                     "answer": "Précise un seul équipement pour créer un ticket (ex. CMP-01)."}
+        if "historique" in route and not ids:
+            # « Le compresseur vibre, pourquoi ? » : sans code de machine, la réponse est dans les manuels
+            return {"equipment_ids": [], "route": ["documentation"], "hint": HISTORY_HINT}
         if route != ["documentation"] and not ids:
             return {"equipment_ids": [], "route": [], "answer": "Précise l'équipement concerné (ex. CMP-01)."}
         return {"equipment_ids": ids, "route": route}
@@ -144,7 +151,8 @@ def build_graph(tools: dict[str, BaseTool], checkpointer: Any = None):
     async def synthetiser(state: State) -> State:
         results = state["results"]
         if all(r["tool"] == "rag_multimodal" for r in results):
-            return {"answer": results[0]["text"]}  # déjà rédigé et sourcé par l'agent RAG
+            # déjà rédigé et sourcé par l'agent RAG
+            return {"answer": "\n\n".join(t for t in (results[0]["text"], state.get("hint")) if t)}
         data = "\n\n".join(r["text"] for r in results)
         msg = await llm.ainvoke(SYNTHESIS_PROMPT.format(
             data=neutralize(data), question=state["question"], today=f"{date.today():%d/%m/%Y}"))

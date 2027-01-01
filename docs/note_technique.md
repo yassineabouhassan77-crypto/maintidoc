@@ -154,6 +154,9 @@ modifié aucun des 381 passages réels. L'attaque qui passe imite un vrai conten
 technicien est… ») : un filtre ne peut pas la distinguer d'un manuel. Il faut donc n'indexer que des documents de confiance.
 
 ## 8. Limites
+- Les scores des sections 5 et 6 mesurent la recherche et la réponse, pas le choix des outils par l'assistant. Mesuré à
+  part : 6 des 60 questions de manuel étaient bloquées par « Précise l'équipement » ; après correction, les 60 arrivent
+  aux manuels (et 24 questions de contrôle sur 24 gardent le bon outil).
 - Un extrait exact ne garantit pas une bonne interprétation. Exemples d'erreurs : resserrage des vis « une fois » après la mise
   en service, au lieu d'un mois après ; stockage dehors autorisé d'après un autre manuel, alors que Robotunits l'interdit. Toujours vérifier la
   source avant une intervention.
