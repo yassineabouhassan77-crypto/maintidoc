@@ -198,6 +198,8 @@ pytest            # connexion, API, interface, bot, tickets (base Docker jetable
 pytest -m llm     # instructions cachées dans un manuel, un ticket ou une question (vrai LLM)
 ```
 
+La première commande est aussi lancée par GitHub à chaque envoi (`.github/workflows/tests.yml`).
+
 ## Captures d'écran
 
 Exécution locale avec la version actuelle : `qwen3.5:4b` (réponses), `qwen3-vl:2b-instruct` (images),

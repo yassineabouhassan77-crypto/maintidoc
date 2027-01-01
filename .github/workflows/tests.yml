@@ -1,0 +1,32 @@
+# Tests automatiques (sans LLM) à chaque envoi sur GitHub.
+# Les tests avec le vrai modèle (pytest -m llm) demandent Ollama : à lancer en local.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      # PyTorch CPU d'abord, comme dans le Dockerfile : évite plusieurs Go de bibliothèques CUDA
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      # téléchargée avant les tests, qui la démarrent eux-mêmes (tests/conftest.py)
+      - run: docker pull -q pgvector/pgvector:pg16
+      - run: python -m pytest -q
